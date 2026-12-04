@@ -233,16 +233,28 @@ test_that("the maternal opt-in abort names the covered direct-maternal alternati
 test_that("the public control lookup finds only an hs_control bound as `control` in an hsquared() frame", {
   lookup <- hsquared:::hs_public_hsquared_control
 
-  hsquared <- function(control) lookup()
-  expect_identical(hsquared(control = hs_control()), hs_control())
-  expect_null(hsquared(control = "not a control"))
-  expect_null(hsquared(control = NULL))
+  # The lookup matches the namespace's own hsquared() function by identity
+  # (PR #373), so a stand-in with the same name is not found. Mock the
+  # namespace binding to put the real identity in the call stack.
+  testthat::with_mocked_bindings(
+    {
+      expect_identical(hsquared::hsquared(control = hs_control()), hs_control())
+      expect_null(hsquared::hsquared(control = "not a control"))
+      expect_null(hsquared::hsquared(control = NULL))
+    },
+    hsquared = function(control) lookup(),
+    .package = "hsquared"
+  )
 
-  no_control_binding <- function() {
-    hsquared <- function() lookup()
-    hsquared()
-  }
-  expect_null(no_control_binding())
+  testthat::with_mocked_bindings(
+    expect_null(hsquared::hsquared()),
+    hsquared = function() lookup(),
+    .package = "hsquared"
+  )
+
+  stand_in <- function(control) lookup()
+  hsquared <- stand_in
+  expect_null(hsquared(control = hs_control()))
 
   expect_null(lookup())
 })
@@ -252,12 +264,22 @@ test_that("REML = FALSE on the public path is refused only for the validate and 
   expect_false(abort(TRUE))
   expect_false(abort(FALSE))
 
-  hsquared <- function(control, REML) abort(REML)
-  expect_false(hsquared(hs_control(engine = "julia"), REML = FALSE))
-  expect_error(
-    hsquared(hs_control(engine = "validate"), REML = FALSE),
-    "REML",
-    fixed = TRUE
+  testthat::with_mocked_bindings(
+    {
+      expect_false(hsquared::hsquared(hs_control(engine = "julia"), REML = FALSE))
+      expect_error(
+        hsquared::hsquared(hs_control(engine = "validate"), REML = FALSE),
+        "REML",
+        fixed = TRUE
+      )
+      expect_error(
+        hsquared::hsquared(hs_control(engine = "fit"), REML = FALSE),
+        "REML",
+        fixed = TRUE
+      )
+    },
+    hsquared = function(control, REML) abort(REML),
+    .package = "hsquared"
   )
 })
 
