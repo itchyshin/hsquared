@@ -1,5 +1,14 @@
 # hsquared (development version)
 
+* **Bug fix: evolvability directions with very large or very small entries.**
+  `hs_normalize_direction()` squared the direction entries directly, so a finite
+  direction such as `c(1e200, 1e200)` overflowed and `evolvability()`,
+  `respondability()`, `conditional_evolvability()` and `autonomy()` silently
+  returned wrong values (0 or Inf), while `c(1e-200, 1e-200)` underflowed and was
+  rejected as a zero direction. The direction is now scaled by its largest
+  absolute entry before squaring, as in HSquared.jl. Ordinary directions and the
+  zero-direction error are unchanged.
+
 * **New article: Simulated genomic case study.** A gene-drop population with
   known h² = 0.4 (2,000 phenotyped animals, 10,000 SNPs, 200 causal) fitted
   with `genomic(1 | id, markers = M)`, the pedigree animal model and `gwas()`.
