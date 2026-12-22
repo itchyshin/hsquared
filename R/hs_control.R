@@ -383,9 +383,10 @@
 #'
 #' @param se_method Which information matrix the asymptotic standard errors
 #'   (and the delta-method heritability interval) are built from. `"ai"`
-#'   (default) uses the average-information matrix: the matrix AI-REML
-#'   optimises with, and what ASReml, WOMBAT, BLUPF90 and DMU report, so
-#'   `hsquared` SEs match theirs. `"observed"` uses the observed information,
+#'   (default) uses the average-information matrix, the matrix AI-REML
+#'   optimises with. ASReml-R is the only program these SEs were tested
+#'   against: they matched on one data set (a repeated-records animal model).
+#'   `"observed"` uses the observed information,
 #'   the finite-difference Hessian of the REML log-likelihood: the quantity a
 #'   large-sample Bayesian posterior SD tracks, at the cost of extra
 #'   likelihood evaluations (about 12 for one random effect, 24 for two). Both are

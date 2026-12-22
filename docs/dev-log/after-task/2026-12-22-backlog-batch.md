@@ -25,10 +25,10 @@ The kernel check fails for `G = I` and for the equicorrelated kernel. The cell 2
 Each PR was triaged and re-checked by a second reviewer. A separate review (Gauss lens, run as an agent) approved the changes made here.
 
 ## Public claims
-Two factual corrections: CRAN availability and the SE difference. `public_covered_count` stays 7.
+Three factual corrections: CRAN availability, the SE difference, and the `se_method` help text, which now names ASReml-R as the only program tested (owner approved, 2026-12-22). `public_covered_count` stays 7.
 
 ## Known limitations
-The `se_method` help text says AI standard errors match WOMBAT, BLUPF90 and DMU. Only ASReml-R was run. The owner decides that wording.
+The ASReml-R match for AI standard errors rests on one data set.
 
 ## Next actions
-#394 and #395 were closed. Owner decision on the `se_method` help text.
+None. #394 and #395 were closed.
