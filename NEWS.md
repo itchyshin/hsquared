@@ -47,7 +47,7 @@
 
 * **New `hs_control(se_method = c("ai", "observed"))`; standard errors now
   default to the average-information matrix.** On the great tit animal +
-  permanent-environment model `hsquared` reported SEs 2-7% wider than ASReml-R.
+  permanent-environment model `hsquared` SEs differed from ASReml-R by -0.5% to +5.4%.
   Both packages were right; they inverted different matrices: ASReml the
   average information (AI), `hsquared` the finite-difference observed
   information. `"ai"` (new default) now matches ASReml-R to every printed digit

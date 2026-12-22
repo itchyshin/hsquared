@@ -16,6 +16,8 @@ test_that("emit_payload_v2_fixtures.R output matches HSquared.jl payload_v2 JSON
   fx <- c("test", "fixtures", "payload_v2")
   candidates <- c(
     Sys.getenv("HSQUARED_JL_PAYLOAD_V2_DIR", NA_character_),
+    # The live Julia CI job sets this, so the pin runs there.
+    file.path(Sys.getenv("HSQUARED_JULIA_PROJECT", NA_character_), do.call(file.path, as.list(fx))),
     do.call(file.path, as.list(c(root, "..", "HSquared.jl", fx))),
     do.call(
       file.path,
@@ -23,6 +25,12 @@ test_that("emit_payload_v2_fixtures.R output matches HSquared.jl payload_v2 JSON
     )
   )
   candidates <- candidates[!is.na(candidates) & dir.exists(candidates)]
+  if (
+    length(candidates) == 0L &&
+      isTRUE(as.logical(Sys.getenv("HSQUARED_REQUIRE_BRIDGE", "false")))
+  ) {
+    stop("payload_v2 fixtures not found although HSQUARED_REQUIRE_BRIDGE=true.")
+  }
   skip_if_not(
     length(candidates) > 0L,
     "Sibling HSquared.jl checkout with payload_v2 fixtures required."

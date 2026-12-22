@@ -105,3 +105,16 @@ After-task reports: `docs/dev-log/after-task/2026-11-09-se-method-ai-default.md`
 - ASReml-R: `asreml::ainverse()` failed intermittently on the great tit
   pedigree; `dev-test/se-investigation/01-asreml.R` builds the `ginv` from
   `nadiv::makeAinv()` instead.
+
+## Addendum, 2026-12-22 (review before merge)
+
+The headline numbers were recomputed from the saved files. All match except the
+first point below.
+
+- SE difference from ASReml-R: the saved values give -0.5% to +5.4%, not "2-7%
+  wider". `NEWS.md` is corrected in the same change.
+- CI: hsquared#377 was merged with all four checks red. The cause was four stale
+  tests already failing on `main`, fixed later by hsquared#400.
+- The two open items are now tracked: the spectral route for `target = "genomic"`
+  is hsquared#399, and the timing test is HSquared.jl#510.
+- Not re-checked: the runner timings and the `devtools::check()` result.

@@ -680,9 +680,10 @@ test_that("fitting-models later examples define their data and validate", {
   ))
 
   g_dat <- data.frame(id = dat$id, y = dat$weight)
-  n <- nrow(g_dat)
-  G <- matrix(0.25, n, n)
-  diag(G) <- 1
+  set.seed(1)
+  M <- matrix(rbinom(nrow(g_dat) * 50, 2, 0.4), nrow = nrow(g_dat))
+  W <- scale(M, scale = FALSE)
+  G <- tcrossprod(W) / mean(rowSums(W^2)) + diag(0.05, nrow(g_dat))
   dimnames(G) <- list(g_dat$id, g_dat$id)
   Ginv <- solve(G)
   expect_no_error(hsquared(
@@ -732,6 +733,23 @@ test_that("fitting-models genomic GREML example does not use an unidentified G =
   expect_no_match(section, "Ginv <- diag", fixed = TRUE)
   expect_match(section, "only the sum of the two", fixed = TRUE)
   expect_match(section, "Ginv <- solve(G)", fixed = TRUE)
+
+  # Run the article's own kernel. With an intercept, sigma2_g and sigma2_e are
+  # separable only if G is not proportional to I on contrasts of the records.
+  lines <- strsplit(section, "\n", fixed = TRUE)[[1L]]
+  from <- grep("^set.seed", lines)[1L]
+  to <- grep("^Ginv <- solve", lines)[1L]
+  env <- new.env()
+  env$g_dat <- data.frame(id = paste0("a", 1:8), y = 1:8)
+  eval(parse(text = lines[from:to]), env)
+  spread <- function(G) {
+    n <- nrow(G)
+    K <- qr.Q(qr(cbind(1, diag(n)[, -1L])))[, -1L]
+    diff(range(eigen(crossprod(K, G %*% K), symmetric = TRUE)$values))
+  }
+  expect_gt(spread(env$G), 0.1)
+  expect_lt(spread(diag(8)), 1e-12)
+  expect_lt(spread(0.75 * diag(8) + 0.25), 1e-12)
 })
 
 test_that("hsquared#270: interval and SE pages name warn-and-return, not omission", {
