@@ -1,10 +1,42 @@
 # hsquared (development version)
 
+* **Bug fix: `AIC()` comparison of multivariate fits now checks the response
+  matrix.** For multivariate fits the response lives in `payload$Y` and
+  `payload$y` is `NULL`, so the matching-data guard compared `NULL` with `NULL`
+  and `AIC(fit1, fit2)` silently compared multivariate fits of different
+  responses. The guard now also compares `payload$Y`. Univariate comparisons are
+  unchanged.
+
+* **Bug fix: evolvability directions with very large or very small entries.**
+  `hs_normalize_direction()` squared the direction entries directly, so a finite
+  direction such as `c(1e200, 1e200)` overflowed and `evolvability()`,
+  `respondability()`, `conditional_evolvability()` and `autonomy()` silently
+  returned wrong values (0 or Inf), while `c(1e-200, 1e-200)` underflowed and was
+  rejected as a zero direction. The direction is now scaled by its largest
+  absolute entry before squaring, as in HSquared.jl. Ordinary directions and the
+  zero-direction error are unchanged.
+
+* **Behaviour change: a bare (1 | group) term can no longer be combined with
+  permanent(), common_env() or maternal_genetic().** A formula such as
+  `y ~ 1 + animal(1 | id, pedigree = ped) + common_env(1 | litter) + (1 | cage)`
+  with `target = "two_effect"` (or `"repeatability"` / `"direct_maternal"`) used
+  to be accepted, but the fit read only the animal and second-effect terms and
+  silently dropped `(1 | cage)`, so it gave the same fit with and without that
+  term. hsquared now stops with an `hsquared_unsupported_syntax` error. This was
+  decided as an error on 15 Dec 2026. Use bare `(1 | group)` terms with
+  `target = "multi_effect"`, or remove the extra term. No other formulas change.
+
 * **New article: Simulated genomic case study.** A gene-drop population with
   known h² = 0.4 (2,000 phenotyped animals, 10,000 SNPs, 200 causal) fitted
   with `genomic(1 | id, markers = M)`, the pedigree animal model and `gwas()`.
   Over 20 replicates genomic GREML recovers h² without detectable bias and its
   SEs match the replicate spread. Docs only; no covered flip.
+
+* **hsquared#380 (docs): 0.9.0 is on CRAN.** README, Getting started, and
+  related first-use pages now lead install with `install.packages("hsquared")`
+  and keep the GitHub command for the development tree. Experimental and
+  Julia-engine warnings are unchanged. No covered flip.
+
 * **hsquared#379 (bug fix): genetic GLLVM validation no longer errors on sparse
   incidence.** `hs_validate_gllvm_optin_spec()` checked binary entries with
   `Z %in% c(0, 1)` while `hs_build_bridge_payload()` supplies `payload$Z` as a
@@ -15,7 +47,7 @@
 
 * **New `hs_control(se_method = c("ai", "observed"))`; standard errors now
   default to the average-information matrix.** On the great tit animal +
-  permanent-environment model `hsquared` reported SEs 2-7% wider than ASReml-R.
+  permanent-environment model `hsquared` SEs differed from ASReml-R by -0.5% to +5.4%.
   Both packages were right; they inverted different matrices: ASReml the
   average information (AI), `hsquared` the finite-difference observed
   information. `"ai"` (new default) now matches ASReml-R to every printed digit
@@ -376,7 +408,8 @@ independent test campaign.
 * **Retained interval evidence, without promotion.** H0, H1, and H3 evidence
   is reported only at its declared route and claim level; no package-wide
   nominal-coverage or covered-status claim is created. The release remains
-  experimental and not production; CRAN availability is tracked separately.
+  experimental and not production. Version 0.9.0 is on CRAN (published
+  2026-10-21).
 
 * **Default genomic route remains deferred.** The covered genomic-GREML
   estimand remains available only through explicit

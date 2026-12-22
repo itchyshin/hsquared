@@ -2525,6 +2525,7 @@ AIC.hsquared_fit <- function(object, ..., k = 2) {
           ) &&
           identical(fit$spec$family, reference$spec$family) &&
           identical(fit$payload$y, reference$payload$y) &&
+          identical(fit$payload$Y, reference$payload$Y) &&
           identical(fit$payload$X, reference$payload$X)
       },
       logical(1)

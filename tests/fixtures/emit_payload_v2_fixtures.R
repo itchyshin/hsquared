@@ -45,7 +45,15 @@ if (!file.exists(file.path(hsq_root, "DESCRIPTION"))) {
   # fallback: try working directory
   hsq_root <- normalizePath(".", mustWork = FALSE)
 }
-suppressMessages(devtools::load_all(hsq_root, quiet = TRUE))
+if (length(list.files(file.path(hsq_root, "R"), pattern = "\\.[Rr]$")) > 0L) {
+  suppressMessages(devtools::load_all(hsq_root, quiet = TRUE))
+} else {
+  # An installed copy (as in the coverage job) has no R sources to load.
+  attach(
+    loadNamespace("hsquared", lib.loc = dirname(hsq_root)),
+    name = "hsquared-internals"
+  )
+}
 cat("Loaded hsquared from:", hsq_root, "\n")
 
 # Output directory (default: sibling HSquared.jl/test/fixtures/payload_v2).
