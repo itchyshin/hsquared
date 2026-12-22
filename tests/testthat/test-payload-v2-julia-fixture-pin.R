@@ -53,11 +53,11 @@ test_that("emit_payload_v2_fixtures.R output matches HSquared.jl payload_v2 JSON
   for (f in jl_files) {
     r_json <- file.path(out_dir, f)
     jl_json <- file.path(jl_dir, f)
-    # Structural diff first (clearer failure), then byte-level pin.
+    # Line diff first (clearer failure), then byte-level pin.
     expect_identical(
-      jsonlite::read_json(r_json, simplifyVector = FALSE),
-      jsonlite::read_json(jl_json, simplifyVector = FALSE),
-      label = paste("parsed", f)
+      readLines(r_json, warn = FALSE),
+      readLines(jl_json, warn = FALSE),
+      label = paste("lines of", f)
     )
     expect_identical(
       unname(tools::md5sum(r_json)),
