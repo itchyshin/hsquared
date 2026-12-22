@@ -1,5 +1,15 @@
 # Check Log
 
+## 2026-12-22 backlog batch [R]
+
+- Full `devtools::test()` with live Julia 1.13.4 (`HSQUARED_REQUIRE_BRIDGE=true`,
+  engine = the matching HSquared.jl batch branch): 1,157 tests, 6,645 passes,
+  0 failures, 9 skips, 76 warnings.
+- One skip is new (#387): its permutation reference holds only on Julia 1.10. That
+  file passes in full on Julia 1.10.12. Eight skips are existing.
+- `R CMD check` was not run locally; the PR runs it.
+- `public_covered_count` stays 7. Report: `after-task/2026-12-22-backlog-batch.md`.
+
 ## 2026-11-17 (hsquared#380: first-use pages still treated CRAN as not public) [R]
 
 - Lane: Cursor cloud, docs-only. Branch `cursor/docs-cran-availability-380-afff`.
