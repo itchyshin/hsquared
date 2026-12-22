@@ -1,5 +1,12 @@
 # hsquared (development version)
 
+* **Bug fix: `AIC()` comparison of multivariate fits now checks the response
+  matrix.** For multivariate fits the response lives in `payload$Y` and
+  `payload$y` is `NULL`, so the matching-data guard compared `NULL` with `NULL`
+  and `AIC(fit1, fit2)` silently compared multivariate fits of different
+  responses. The guard now also compares `payload$Y`. Univariate comparisons are
+  unchanged.
+
 * **New article: Simulated genomic case study.** A gene-drop population with
   known h² = 0.4 (2,000 phenotyped animals, 10,000 SNPs, 200 causal) fitted
   with `genomic(1 | id, markers = M)`, the pedigree animal model and `gwas()`.
