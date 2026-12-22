@@ -302,6 +302,21 @@ hs_build_model_spec <- function(
         call. = FALSE
       )
     }
+    if (!is.null(second_spec)) {
+      # The two-effect, repeatability and direct-maternal fits read only the
+      # animal and second-effect design matrices, so an extra bare term would
+      # be dropped without warning. Refuse rather than fit a different model.
+      hs_abort_unsupported_syntax(
+        "A bare `(1 | group)` random effect cannot be combined with `",
+        second_spec$type,
+        "()` in the same formula; the fit would silently drop it. ",
+        "Remove the `(1 | group)` term, or drop `",
+        second_spec$type,
+        "()` and use bare `(1 | group)` terms with ",
+        "`target = \"multi_effect\"`.",
+        call. = FALSE
+      )
+    }
     random$iid_effects <- iid_effects
     bridge_target <- paste0(
       "fit_multi_effect_reml(y, X, [(Z_i, Ainv_i) ...]; ",

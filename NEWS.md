@@ -16,6 +16,15 @@
   absolute entry before squaring, as in HSquared.jl. Ordinary directions and the
   zero-direction error are unchanged.
 
+* **Behaviour change: a bare (1 | group) term can no longer be combined with
+  permanent(), common_env() or maternal_genetic().** A formula such as
+  `y ~ 1 + animal(1 | id, pedigree = ped) + common_env(1 | litter) + (1 | cage)`
+  with `target = "two_effect"` (or `"repeatability"` / `"direct_maternal"`) used
+  to be accepted, but the fit read only the animal and second-effect terms and
+  silently dropped `(1 | cage)`, so it gave the same fit with and without that
+  term. hsquared now stops with an `hsquared_unsupported_syntax` error. This was
+  decided as an error on 15 Dec 2026. Use bare `(1 | group)` terms with
+  `target = "multi_effect"`, or remove the extra term. No other formulas change.
 * **New article: Simulated genomic case study.** A gene-drop population with
   known h² = 0.4 (2,000 phenotyped animals, 10,000 SNPs, 200 causal) fitted
   with `genomic(1 | id, markers = M)`, the pedigree animal model and `gwas()`.
