@@ -25,11 +25,18 @@
   term. hsquared now stops with an `hsquared_unsupported_syntax` error. This was
   decided as an error on 15 Dec 2026. Use bare `(1 | group)` terms with
   `target = "multi_effect"`, or remove the extra term. No other formulas change.
+
 * **New article: Simulated genomic case study.** A gene-drop population with
   known h² = 0.4 (2,000 phenotyped animals, 10,000 SNPs, 200 causal) fitted
   with `genomic(1 | id, markers = M)`, the pedigree animal model and `gwas()`.
   Over 20 replicates genomic GREML recovers h² without detectable bias and its
   SEs match the replicate spread. Docs only; no covered flip.
+
+* **hsquared#380 (docs): 0.9.0 is on CRAN.** README, Getting started, and
+  related first-use pages now lead install with `install.packages("hsquared")`
+  and keep the GitHub command for the development tree. Experimental and
+  Julia-engine warnings are unchanged. No covered flip.
+
 * **hsquared#379 (bug fix): genetic GLLVM validation no longer errors on sparse
   incidence.** `hs_validate_gllvm_optin_spec()` checked binary entries with
   `Z %in% c(0, 1)` while `hs_build_bridge_payload()` supplies `payload$Z` as a
@@ -401,7 +408,8 @@ independent test campaign.
 * **Retained interval evidence, without promotion.** H0, H1, and H3 evidence
   is reported only at its declared route and claim level; no package-wide
   nominal-coverage or covered-status claim is created. The release remains
-  experimental and not production; CRAN availability is tracked separately.
+  experimental and not production. Version 0.9.0 is on CRAN (published
+  2026-10-21).
 
 * **Default genomic route remains deferred.** The covered genomic-GREML
   estimand remains available only through explicit
