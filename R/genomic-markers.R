@@ -20,6 +20,18 @@
 #' marker-built ridge is fixed at `0.01`; `genomic()` has no `ridge`
 #' argument (`ridge` exists only on `single_step()`). A supplied `Ginv` is
 #' used as given.
+#'
+#' A `target = "genomic"` fit records digests of its relationship in
+#' `fit$result$relationship_provenance`. For a marker fit,
+#' `construction_fingerprint` depends only on the individuals and their order,
+#' the marker values and names, the method, the allele-frequency source and the
+#' ridge, so use it to check that two computers were given the same
+#' relationship. `kernel_fingerprint` and `precision_fingerprint` describe one
+#' run: they hash every bit of computed matrices and may differ between
+#' computers when the matrices agree to rounding. For a supplied `Ginv` the
+#' construction fingerprint is `NA`; compare `precision_fingerprint` instead,
+#' because there the matrix is itself the input.
+#'
 #' Accepted genomic forms are `genomic(1 | id, Ginv = Ginv)` or
 #' `genomic(1 | id, markers = M)` (GREML, or SNP-BLUP via
 #' `target = "snp_blup"`), and `single_step(1 | id, Hinv = Hinv)` (a precomputed

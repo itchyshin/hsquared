@@ -177,7 +177,11 @@ The frozen construction uses sample allele frequencies
 \(p_j=\operatorname{mean}(M_{\cdot j})/2\), unweighted VanRaden method 1,
 \(G=WW'/k\), and \(K_\lambda=G+0.01I\); the REML solver receives
 \(Q_\lambda=K_\lambda^{-1}\). The fit carries engine-generated SHA-256
-fingerprints for ID order, marker content, `K_lambda`, and `Q_lambda`.
+fingerprints for ID order, marker content, `K_lambda`, and `Q_lambda`, and a
+`construction_fingerprint` of the inputs and the recipe. To compare fits from two
+computers use the construction fingerprint: the `K_lambda` and `Q_lambda`
+fingerprints hash every bit of computed matrices, so they may differ between
+computers when the matrices agree to rounding.
 `heritability(fit_marker_g)` labels its coefficient
 `genomic_variance_ratio = sigma_g2 / (sigma_g2 + sigma_e2)` on `K_lambda`: the
 genomic variance-component ratio on the declared relationship scale. It is not

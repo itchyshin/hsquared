@@ -5225,7 +5225,9 @@ hs_normalize_genomic_provenance <- function(raw) {
     id_order_fingerprint = value("id_order_fingerprint"),
     marker_content_fingerprint = value("marker_content_fingerprint"),
     kernel_fingerprint = value("kernel_fingerprint"),
-    precision_fingerprint = value("precision_fingerprint")
+    precision_fingerprint = value("precision_fingerprint"),
+    # Optional: an engine that does not send it gives NA.
+    construction_fingerprint = value("construction_fingerprint")
   )
 
   if (
@@ -5256,6 +5258,17 @@ hs_normalize_genomic_provenance <- function(raw) {
   }
   if (
     identical(out$relationship_source, "markers") &&
+      !is.na(out$construction_fingerprint) &&
+      !valid_sha256(out$construction_fingerprint)
+  ) {
+    stop(
+      "Internal bridge error: the genomic construction fingerprint must be ",
+      "a lowercase SHA-256 value.",
+      call. = FALSE
+    )
+  }
+  if (
+    identical(out$relationship_source, "markers") &&
       (is.na(out$relationship_method) ||
         is.na(out$allele_frequency_source) ||
         !is.finite(out$ridge) ||
@@ -5281,6 +5294,7 @@ hs_normalize_genomic_provenance <- function(raw) {
         !is.na(out$scale_denominator) ||
         !is.na(out$marker_content_fingerprint) ||
         !is.na(out$kernel_fingerprint) ||
+        !is.na(out$construction_fingerprint) ||
         !identical(
           out$relationship_scale,
           "inverse_of_supplied_precision"
@@ -5288,8 +5302,8 @@ hs_normalize_genomic_provenance <- function(raw) {
   ) {
     stop(
       "Internal bridge error: supplied-Ginv provenance must leave its ",
-      "construction method, allele frequencies, ridge, denominator, and ",
-      "kernel unknown.",
+      "construction method, allele frequencies, ridge, denominator, ",
+      "kernel, and construction fingerprint unknown.",
       call. = FALSE
     )
   }

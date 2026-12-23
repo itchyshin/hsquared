@@ -492,6 +492,10 @@ test_that("marker-based genomic builds a markers bridge payload", {
       relationship_scale = "K_lambda"
     )
   )
+  expect_identical(
+    payload$relationship_provenance$construction_fingerprint,
+    NA_character_
+  )
 })
 
 test_that("supplied-Ginv genomic still builds a supplied bridge payload", {
@@ -519,6 +523,10 @@ test_that("supplied-Ginv genomic still builds a supplied bridge payload", {
   expect_true(is.na(payload$relationship_provenance$allele_frequency_source))
   expect_true(is.na(payload$relationship_provenance$ridge))
   expect_true(is.na(payload$relationship_provenance$scale_denominator))
+  expect_identical(
+    payload$relationship_provenance$construction_fingerprint,
+    NA_character_
+  )
 })
 
 test_that("genomic() takes exactly one of Ginv or markers", {
@@ -727,12 +735,30 @@ test_that("genomic provenance normalizer enforces the frozen contract", {
     id_order_fingerprint = sha("a"),
     marker_content_fingerprint = sha("b"),
     kernel_fingerprint = sha("c"),
-    precision_fingerprint = sha("d")
+    precision_fingerprint = sha("d"),
+    construction_fingerprint = sha("9")
   )
   expect_equal(
     hsquared:::hs_normalize_genomic_provenance(marker),
     marker
   )
+
+  # An engine that does not send the construction fingerprint gives NA.
+  older <- marker
+  older$construction_fingerprint <- NULL
+  expect_identical(
+    hsquared:::hs_normalize_genomic_provenance(older)$construction_fingerprint,
+    NA_character_
+  )
+  for (bad in list("not-a-sha", "", toupper(sha("a")), sub("9$", "", sha("9")))) {
+    mutated <- marker
+    mutated$construction_fingerprint <- bad
+    expect_error(
+      hsquared:::hs_normalize_genomic_provenance(mutated),
+      "construction fingerprint must be a lowercase SHA-256",
+      fixed = TRUE
+    )
+  }
 
   mutated <- marker
   mutated$ridge <- 0.02
@@ -779,11 +805,25 @@ test_that("genomic provenance normalizer enforces the frozen contract", {
     id_order_fingerprint = sha("e"),
     marker_content_fingerprint = NA_character_,
     kernel_fingerprint = NA_character_,
-    precision_fingerprint = sha("f")
+    precision_fingerprint = sha("f"),
+    construction_fingerprint = NA_character_
   )
   expect_equal(
     hsquared:::hs_normalize_genomic_provenance(supplied),
     supplied
+  )
+  older <- supplied
+  older$construction_fingerprint <- NULL
+  expect_equal(
+    hsquared:::hs_normalize_genomic_provenance(older),
+    supplied
+  )
+  mutated <- supplied
+  mutated$construction_fingerprint <- sha("9")
+  expect_error(
+    hsquared:::hs_normalize_genomic_provenance(mutated),
+    "must leave its construction",
+    fixed = TRUE
   )
   mutated <- supplied
   mutated$ridge <- 0.01
@@ -1267,5 +1307,13 @@ test_that("frozen activation fixture matches base R and both public routes [live
   expect_equal(
     fit_markers$result$relationship_provenance$precision_fingerprint,
     fit_q$result$relationship_provenance$precision_fingerprint
+  )
+  expect_match(
+    fit_markers$result$relationship_provenance$construction_fingerprint,
+    "^[0-9a-f]{64}$"
+  )
+  expect_identical(
+    fit_q$result$relationship_provenance$construction_fingerprint,
+    NA_character_
   )
 })
