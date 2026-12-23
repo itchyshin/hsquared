@@ -696,6 +696,11 @@ test_that("loco gwas() uses ANIMAL-level precisions under a non-square Z", {
   )
   expect_s3_class(g_loco, "hs_gwas")
   expect_equal(nrow(g_loco), 4L)
+  expect_error(
+    gwas(fit, M, method = "single", genome_wide = TRUE),
+    "has more than one record",
+    fixed = TRUE
+  )
 
   # Parity against a direct engine LOCO scan built from ANIMAL-level precisions
   # (hsq_markers_animal, 80x4) + RECORD-level scan markers (hsq_markers, 110x4).
@@ -784,8 +789,9 @@ test_that("gwas(genome_wide = TRUE) refuses a non-intercept-only design", {
   )
 })
 
-# Live genome-wide-scan fixture. The seed decides whether the REML optimum for
-# V_A is interior or on the zero boundary, so the two live tests below pin it.
+# Live genome-wide-scan fixture with related animals (parents and offspring all
+# recorded). The seed decides whether the REML optimum for V_A is interior (4) or
+# on the zero boundary (11), so the two live tests below pin it.
 hs_live_gwas_fixture <- function(seed) {
   set.seed(seed)
   ped <- data.frame(
@@ -820,6 +826,37 @@ hs_live_gwas_fixture <- function(seed) {
   list(fit = fit, M = M)
 }
 
+# genome_wide = TRUE refuses related animals, so the live scan below no longer
+# uses the fixture above: it uses 20 unrelated animals with one record each. With
+# no relatives the animal and residual variances cannot be estimated apart, so
+# they are supplied (Henderson MME) instead of fitted by REML.
+hs_live_unrelated_gwas_fixture <- function(seed) {
+  set.seed(seed)
+  ped <- data.frame(id = paste0("a", 1:20), sire = NA, dam = NA)
+  n <- nrow(ped)
+  M <- matrix(sample(0:2, n * 4L, replace = TRUE), n, 4L)
+  rownames(M) <- ped$id
+  # plant a causal effect at marker 2 so a genome-wide hit exists
+  dat <- data.frame(
+    y = 1 + stats::rnorm(n) + 0.9 * scale(M[, 2], scale = FALSE)[, 1],
+    id = ped$id
+  )
+  fit <- hsquared(
+    y ~ animal(1 | id, pedigree = ped),
+    data = dat,
+    family = stats::gaussian(),
+    REML = TRUE,
+    control = hs_control(
+      engine = "julia",
+      engine_control = list(
+        target = "henderson_mme",
+        variance_components = c(sigma_a2 = 0.5, sigma_e2 = 0.5)
+      )
+    )
+  )
+  list(fit = fit, M = M)
+}
+
 test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
   hs_skip_live_julia()
   testthat::skip_if_not(
@@ -827,9 +864,15 @@ test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
     "JuliaCall, Julia, and local HSquared.jl are required for the live gwas scan."
   )
 
-  # Seed 4 gives an interior REML optimum (h2 ~ 0.31). Seed 11 does not; see
-  # the refusal test below (hsquared#355).
-  fx <- hs_live_gwas_fixture(4)
+  # a real REML fit of related animals is refused (seed 4: interior optimum)
+  related <- hs_live_gwas_fixture(4)
+  expect_error(
+    gwas(related$fit, related$M, method = "single", genome_wide = TRUE),
+    "Animals `s1` and `a1` are related in the pedigree",
+    fixed = TRUE
+  )
+
+  fx <- hs_live_unrelated_gwas_fixture(4)
   fit <- fx$fit
   M <- fx$M
 
