@@ -3,9 +3,10 @@
 * **Clearer message when a multivariate fit stops at its iteration limit.** The
   non-convergence warning for a `target = "multivariate"` fit now says that, if
   the iterations used equal the limit (2000 by default), the optimizer stopped
-  at the limit before the fit finished, and shows how to raise it: add
-  `iterations = 10000L` to your existing `engine_control` list and keep its other
-  entries (`target`, `genetic_structure`, `rank`, `julia_project`). Replacing
+  at the limit before the fit finished, and shows how to raise it: set
+  `iterations` in your existing `engine_control` list to a larger value than your
+  current limit (for example `10000L`) and keep its other entries (`target`,
+  `genetic_structure`, `rank`, `julia_project`). Replacing
   `engine_control` with `list(iterations = 10000L)` alone would refit a different
   model (an unstructured G instead of a factor-analytic one). In the four-trait
   factor-analytic example this was tested on, a limit of 10000 converged after
@@ -21,7 +22,11 @@
   marker with no effect scored p = 5e-8. `gwas()` now stops and says which
   variance it would ignore and which fit to use instead, and warns that the
   variance left out then goes into the animal variance, the residual, or both,
-  so heritability should not be read from the animal-only fit. Direct-maternal and
+  so heritability should not be read from the animal-only fit. Only the methods
+  that use the variances refuse (`"mixed"`, `"loco"`, and `"single"` with
+  `genome_wide = TRUE`, which passes the fit's residual variance to the scan);
+  plain `method = "single"` reads neither variance, so it still works on such a
+  fit and gives the same scan as the animal-only fit. Direct-maternal and
   random-regression fits were already refused. Fits with only `animal` and
   `residual` are unchanged.
 

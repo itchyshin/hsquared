@@ -342,6 +342,29 @@ test_that("gwas() refuses a fit with a variance component it would ignore (no en
     "also has `permanent`, `common_env`, which the scan would ignore",
     fixed = TRUE
   )
+  # `loco` and `single` with `genome_wide = TRUE` also read the fit's variances, so they refuse too
+  rep_fit <- hs_mock_gwas_fit(components = c("animal", "permanent", "residual"))
+  m4 <- matrix(0, 4, 2, dimnames = list(letters[1:4], NULL))
+  expect_error(
+    gwas(rep_fit, m4, method = "loco", marker_groups = c("a", "b")),
+    "uses only the `animal` and `residual` variances",
+    fixed = TRUE
+  )
+  expect_error(
+    gwas(rep_fit, m4, method = "single", genome_wide = TRUE),
+    "uses only the `animal` and `residual` variances",
+    fixed = TRUE
+  )
+  # plain `single` reads neither variance: it is not refused for the extra variance
+  # (it gets past the fit check and stops at the next, unrelated, marker-shape guard)
+  expect_identical(
+    hsquared:::hs_validate_gwas_fit(rep_fit, uses_variances = FALSE),
+    TRUE
+  )
+  expect_error(
+    gwas(rep_fit, matrix(0, 3, 2), method = "single"),
+    "one row per animal"
+  )
   # direct-maternal and random-regression fits have no `animal` component and stay refused
   expect_match(
     message_for(c("direct", "maternal", "covariance", "residual")),
@@ -353,6 +376,38 @@ test_that("gwas() refuses a fit with a variance component it would ignore (no en
     "needs a fit reporting `animal` and `residual`",
     fixed = TRUE
   )
+})
+
+test_that("gwas(method = 'single') on a repeatability fit equals the animal-only scan (live)", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for the live gwas scan."
+  )
+  set.seed(5)
+  n <- 8
+  markers <- matrix(
+    sample(0:2, n * 3L, replace = TRUE),
+    n,
+    3L,
+    dimnames = list(letters[seq_len(n)], NULL)
+  )
+  animal_only <- hs_mock_gwas_fit(n = n)
+  animal_only$payload$y <- stats::rnorm(n)
+  repeatability <- hs_mock_gwas_fit(
+    n = n,
+    components = c("animal", "permanent", "residual")
+  )
+  repeatability$payload$y <- animal_only$payload$y
+  expect_error(gwas(repeatability, markers), "uses only the `animal` and `residual`")
+  expect_error(
+    gwas(repeatability, markers, method = "loco", marker_groups = c("a", "a", "b")),
+    "uses only the `animal` and `residual`"
+  )
+  g_rep <- gwas(repeatability, markers, method = "single")
+  g_one <- gwas(animal_only, markers, method = "single")
+  expect_s3_class(g_rep, "hs_gwas")
+  expect_equal(as.data.frame(g_rep), as.data.frame(g_one), ignore_attr = TRUE)
 })
 
 test_that("gwas() guards the fit type and the markers shape (no engine needed)", {
