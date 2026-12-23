@@ -15,9 +15,9 @@ Read <a href="current-limits.html">Can I fit and report this?</a> before reporti
 sibling packages with different jobs. The boundary is part of the public status
 contract:
 
-- **`hsquared` is the R-facing public package.** It owns formula syntax, input
-  validation, user-facing documentation, S3 methods, plotting, and the R-to-Julia
-  bridge.
+- **`hsquared` is the R-facing public package.** R defines the formula grammar;
+  Julia mirrors it, experimentally. `hsquared` also owns input validation,
+  user-facing documentation, S3 methods, plotting, and the R-to-Julia bridge.
 - **HSquared.jl is the Julia computational engine.** It owns relationship
   matrices, likelihoods, solvers, EBVs, G matrices, and low-level diagnostics.
 

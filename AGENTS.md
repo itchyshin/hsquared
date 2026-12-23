@@ -6,8 +6,9 @@ repository `HSquared.jl`.
 
 ## Core Scope
 
-- Keep `hsquared` as the applied-user interface: formula syntax, data
-  validation, R-style summaries, extractors, examples, and bridge glue.
+- Keep `hsquared` as the applied-user interface: data validation, R-style
+  summaries, extractors, examples, and bridge glue. R defines the formula
+  grammar; Julia mirrors it, experimentally.
 - Keep `HSquared.jl` as the computational engine: sparse relationship
   matrices, REML/ML, solvers, EBVs, G matrices, and performance work.
 - Phase 0 is an operating-system and honest-scaffold phase. Do not claim model
