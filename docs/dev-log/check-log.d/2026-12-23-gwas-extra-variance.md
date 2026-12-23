@@ -10,7 +10,7 @@ Stop `gwas()` scanning a fit whose extra variance it would ignore.
 | :--- | :--- | :--- |
 | `test-gwas.R`, live with the matching Julia branch | `testthat::test_file()` with `HSQUARED_JULIA_PROJECT` set | 151 expectations, 0 failed, 0 errors, 0 skipped |
 | Full suite, live | `testthat::test_local()` with the bridge required | 6,749 checks, 0 failed, 0 errors, 8 skipped, all on the list in `tools/allowed-skips.tsv` |
-| Package check | `devtools::check()` | 0 errors, 0 warnings, 0 notes (run before the skip list and the standard-error help note were added) |
+| Package check, without live Julia | `rcmdcheck::rcmdcheck(".", args = "--no-manual")` | 0 errors, 0 warnings, 0 notes, with the skip list and the standard-error help note included |
 
 ## What was wrong
 
