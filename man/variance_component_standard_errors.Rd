@@ -66,4 +66,13 @@ conservative interval}. (A profile additive-variance interval is
 0.963 — but is not surfaced by this delta-method extractor. Additive-variance
 bootstrap worst-cell Ĉ 0.918 is the same DC mild-under branch as h²
 bootstrap.) Not coverage-calibrated, not a validated capability.
+
+For a direct-maternal fit (\code{target = "direct_maternal"}), these standard
+errors, and the interval from \code{\link[=heritability_interval]{heritability_interval()}}, come from the
+engine's \code{direct_maternal_interval()}. A newer engine version steps the
+direct-maternal covariance by ten times \code{fd_step} times the square root of the
+product of the direct and maternal variances, instead of a step relative to
+the covariance. A fit with a direct-maternal correlation very close to 1 or
+-1 can fail at this larger step and be reported as undefined, as at a
+boundary.
 }

@@ -1,17 +1,13 @@
 # hsquared (development version)
 
-* **Help note on multivariate covariance standard errors.** The Julia engine
-  changed the step it uses for covariances when it computes the standard errors
-  behind `covariance_standard_errors()`: ten times `fd_step` times the standard
-  deviation of the covariance's own trait (1e-3 by default), instead of a step
-  relative to the covariance, which fell to about 1e-7 when the covariance was
-  near zero. The engine computes this, so the new step applies only with an
-  engine version that includes the change. The new step agreed with the exact
-  formula in the engine's test cases. It is not a general accuracy claim: a
-  genetic variance very small compared with its own residual variance can still
-  give a badly wrong standard error (5% to 32% off in four simulated datasets)
-  or a refusal. Only the help text and the "Can I fit and report this?" article
-  change; no R code changes.
+* **Help note on covariance standard errors.** Treat multivariate covariance
+  standard errors as rough when a trait's genetic variance is very small
+  compared with its own residual variance (5% to 32% off in four simulated
+  datasets, or a refusal). A newer Julia engine steps a covariance by ten times
+  `fd_step` times the standard deviation of the later-listed trait, instead of a
+  step relative to the covariance, and the same change reaches direct-maternal
+  standard errors and intervals, where a correlation very close to 1 or -1 can
+  now be reported as undefined. Only help text changes.
 
 * **Clearer message when a multivariate fit stops at its iteration limit.** The
   non-convergence warning for a `target = "multivariate"` fit now says that, if
