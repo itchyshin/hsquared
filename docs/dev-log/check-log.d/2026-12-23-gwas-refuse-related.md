@@ -15,6 +15,7 @@ Stop the genome-wide permutation test running where it reports too many false po
 | After the review: `test-gwas.R` and `test-gwas-genome-wide-relatives.R`, live, new tests on the code before the repair | the same | 158 checks, 1 failed; 28 checks, 1 failed |
 | The same two files after the repair, live | the same | 158 and 28 checks, 0 failed, 0 errors, 0 skipped |
 | `test-coverage-gwas-result.R`, `test-gwas-marker-guards.R`, `test-package-help-honesty.R`, `test-d41-experimental-honesty.R`, `test-claims-register-a4-c6.R` after the repair | the same | 46, 42, 305, 82 and 7 checks, 0 failed |
+| After the second review (line wrapping in NEWS and two articles only): `test-package-help-honesty.R`, `test-gwas-genome-wide-relatives.R` | the same | 305 and 28 checks, 0 failed |
 | Time of the new check, 100,000 animals | `system.time()` on the check alone | 0.55 s or less on six pedigree shapes |
 
 The full suite and `R CMD check` were not run here.

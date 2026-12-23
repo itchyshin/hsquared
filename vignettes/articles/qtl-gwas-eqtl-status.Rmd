@@ -115,14 +115,14 @@ experimental, validation-scale, not the default). It is for unrelated animals
 with one record each, as far as the pedigree shows: `gwas()` stops when two
 animals with records are related or an animal has more than one record, because
 the permutation test then reports too many false positives (see `?gwas`).
-Relatives missing from the pedigree are not detected. With unrelated
-animals and one record each a default fit is usually refused as not converged,
-so supply the variances, and read
-significance from `genome_wide_p` only (both in `?gwas`). The relatedness-corrected
-`mixed` and leave-one-group-out `loco` (`marker_groups =`) scans stay
-uncalibrated. The Julia lane also has a fixed-marker-panel type-I smoke harness
-(HSquared.jl PR #134). Do not report genome-wide significance from the nominal
-p-value columns. The formula-grammar / map-annotated path below remains planned.
+Relatives missing from the pedigree are not detected. With unrelated animals and
+one record each a default fit is usually refused as not converged, so supply the
+variances, and read significance from `genome_wide_p` only (both in `?gwas`).
+The relatedness-corrected `mixed` and leave-one-group-out `loco`
+(`marker_groups =`) scans stay uncalibrated. The Julia lane also has a
+fixed-marker-panel type-I smoke harness (HSquared.jl PR #134). Do not report
+genome-wide significance from the nominal p-value columns. The formula-grammar /
+map-annotated path below remains planned.
 
 Data diagnostics are also live:
 
