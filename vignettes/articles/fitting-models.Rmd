@@ -43,7 +43,7 @@ are integrated.
 ```{r twin-bridge, echo = FALSE, results = "asis", eval = TRUE}
 cat(sprintf(
   '<p><img src="../reference/figures/twin-bridge.svg" class="r-plt" alt="%s" width="100%%"></p>\n',
-  "Two-column diagram of the R to Julia twin bridge. Formula language stays in R; y, X, Z CSC, pedigree indices, and target metadata cross the bridge; solvers stay in Julia; result_payload returns variance components, heritability, and breeding values. Default engine equals fit for v0.1; other targets are opt-in experimental."
+  "Two-column diagram of the R to Julia twin bridge. The R formula is read in R; y, X, Z CSC, pedigree indices, and target metadata cross the bridge; solvers stay in Julia; result_payload returns variance components, heritability, and breeding values. Default engine equals fit for v0.1; other targets are opt-in experimental."
 ))
 ```
 
