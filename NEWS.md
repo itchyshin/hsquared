@@ -1,5 +1,16 @@
 # hsquared (development version)
 
+* **A genomic fit from markers records a fingerprint that can be compared
+  between computers.** `fit$result$relationship_provenance` gains
+  `construction_fingerprint`, a digest of the individuals and their order, the
+  marker values and names, the method, the allele-frequency source and the
+  ridge. The existing `kernel_fingerprint` and `precision_fingerprint` hash every
+  bit of computed matrices, so they can differ between computers when the
+  matrices agree to rounding. They stay as records of one run and should not be
+  used to compare fits from two computers. The new field is `NA` for a supplied
+  `Ginv`, whose `precision_fingerprint` is already a digest of an input, and `NA`
+  with an older HSquared.jl. No estimate changes.
+
 * **Clearer message when a multivariate fit stops at its iteration limit.** The
   non-convergence warning for a `target = "multivariate"` fit now says that, if
   the iterations used equal the limit (2000 by default), the optimizer stopped
