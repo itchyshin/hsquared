@@ -163,8 +163,10 @@ hs_warn_if_unusable_fit <- function(object, what = "heritability") {
     paste0(
       " The optimizer used ",
       as.integer(iterations),
-      " iterations. If that is the requested limit, retry with a larger ",
-      "`engine_control$iterations` value."
+      " iterations. If that is its iteration limit (the default is 2000), ",
+      "it stopped at the limit before the fit finished. Raise the limit and ",
+      "refit, for example `engine_control = list(iterations = 10000L)`; a ",
+      "larger limit can take several times as long."
     )
   } else {
     ""

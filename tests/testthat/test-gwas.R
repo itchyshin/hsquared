@@ -315,6 +315,45 @@ test_that("gwas() routes method='loco' through the group guard before the bridge
   )
 })
 
+test_that("gwas() refuses a fit with a variance component it would ignore (no engine needed)", {
+  message_for <- function(components) {
+    fit <- hs_mock_gwas_fit(components = components)
+    tryCatch(
+      gwas(fit, matrix(0, 4, 2, dimnames = list(letters[1:4], NULL))),
+      error = function(e) conditionMessage(e)
+    )
+  }
+  # repeatability, two-effect and multi-effect fits all carry animal + residual + one more
+  for (extra in c("permanent", "common_env", "g")) {
+    expect_identical(
+      message_for(c("animal", extra, "residual")),
+      paste0(
+        "`gwas()` uses only the `animal` and `residual` variances. This fit also has `",
+        extra,
+        "`, which the scan would ignore, so its standard errors and p-values could be too small. ",
+        "Use a fit with only the animal effect instead, for example `y ~ animal(1 | id, pedigree = ped)`; ",
+        "the animal variance then also holds the variance you left out."
+      )
+    )
+  }
+  expect_match(
+    message_for(c("animal", "permanent", "common_env", "residual")),
+    "also has `permanent`, `common_env`, which the scan would ignore",
+    fixed = TRUE
+  )
+  # direct-maternal and random-regression fits have no `animal` component and stay refused
+  expect_match(
+    message_for(c("direct", "maternal", "covariance", "residual")),
+    "needs a fit reporting `animal` and `residual`",
+    fixed = TRUE
+  )
+  expect_match(
+    message_for(c("K_g_legendre0", "K_g_legendre1", "residual")),
+    "needs a fit reporting `animal` and `residual`",
+    fixed = TRUE
+  )
+})
+
 test_that("gwas() guards the fit type and the markers shape (no engine needed)", {
   expect_error(gwas(list(), matrix(0, 4, 2)), "Gaussian animal model")
 
@@ -787,5 +826,34 @@ test_that("gwas() refuses a live fit whose V_A optimum is on the zero boundary",
       seed = 42L
     ),
     regexp = "did not converge"
+  )
+})
+
+test_that("gwas() refuses a real repeatability fit instead of ignoring its permanent variance", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for the live repeatability fit."
+  )
+  ped <- hs_sim_pedigree(n_founder = 20, n_per_gen = 20, n_gen = 2, seed = 5)
+  set.seed(5)
+  obs <- rep(ped$id, each = 3L)
+  dat <- data.frame(id = obs, y = stats::rnorm(length(obs)))
+  fit <- hsquared(
+    y ~ animal(1 | id, pedigree = ped) + permanent(1 | id),
+    data = dat,
+    family = stats::gaussian(),
+    REML = TRUE,
+    control = hs_control(
+      engine = "julia",
+      engine_control = list(target = "repeatability")
+    )
+  )
+  expect_true("permanent" %in% fit$result$variance_components$component)
+  M <- matrix(0:2, nrow(ped), 2L, dimnames = list(ped$id, NULL))
+  expect_error(
+    gwas(fit, M),
+    "This fit also has `permanent`, which the scan would ignore",
+    fixed = TRUE
   )
 })

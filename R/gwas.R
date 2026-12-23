@@ -40,6 +40,11 @@
 #' @param object A fitted Gaussian animal model (`hsquared_fit` from the default
 #'   pedigree path); its variance components and pedigree relationship are reused
 #'   so the scan is conditioned on the same covariance the model was fit under.
+#'   The scan uses only the `animal` and `residual` variances. A fit that also
+#'   has another variance component (a `permanent()` or `common_env()` effect, a
+#'   second random effect, or a direct-maternal or random-regression model) is
+#'   refused, because the scan would ignore that variance and report standard
+#'   errors that could be too small. Use a fit with only the animal effect.
 #' @param markers A numeric matrix of marker dosages with one row per animal in
 #'   the fit's pedigree and one column per marker. Row names are required and
 #'   must match the fit's pedigree IDs exactly; they are reordered to the fit's
@@ -358,6 +363,21 @@ hs_validate_gwas_fit <- function(object) {
       "`gwas()` needs a fit reporting `animal` and `residual` variance ",
       "components; multivariate, genomic, single-step, SNP-BLUP, and ",
       "second-effect fits are not supported.",
+      call. = FALSE
+    )
+  }
+  # A fit with animal and residual plus another variance would be scanned on
+  # animal and residual alone; refuse it instead of dropping the extra variance.
+  ignored <- setdiff(as.character(vc$component), c("animal", "residual"))
+  if (length(ignored) > 0L) {
+    stop(
+      "`gwas()` uses only the `animal` and `residual` variances. This fit ",
+      "also has ",
+      paste0("`", ignored, "`", collapse = ", "),
+      ", which the scan would ignore, so its standard errors and p-values ",
+      "could be too small. Use a fit with only the animal effect instead, ",
+      "for example `y ~ animal(1 | id, pedigree = ped)`; the animal variance ",
+      "then also holds the variance you left out.",
       call. = FALSE
     )
   }

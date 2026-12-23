@@ -1,5 +1,25 @@
 # hsquared (development version)
 
+* **Clearer message when a multivariate fit stops at its iteration limit.** The
+  non-convergence warning for a `target = "multivariate"` fit now says that, if
+  the iterations used equal the limit (2000 by default), the optimizer stopped
+  at the limit before the fit finished, and shows how to raise it:
+  `engine_control = list(iterations = 10000L)`. In the four-trait
+  factor-analytic example this was tested on, a limit of 10000 converged after
+  5209 iterations in about 3.6 minutes, against 1.4 minutes for the 2000 that
+  stopped. Only the text changes; no fit changes.
+
+* **Bug fix: `gwas()` now refuses a fit that has another variance component.**
+  `gwas()` read only the `animal` and `residual` variances, so a repeatability
+  fit (`permanent()`), a two-effect fit (`common_env()`) or a multi-effect fit
+  with a further random effect was scanned as if that variance were absent. On
+  one simulated example (60 animals, 180 records) a repeatability fit gave
+  standard errors about one third of those from the animal-only fit, and a
+  marker with no effect scored p = 5e-8. `gwas()` now stops and says which
+  variance it would ignore and which fit to use instead. Direct-maternal and
+  random-regression fits were already refused. Fits with only `animal` and
+  `residual` are unchanged.
+
 * **Bug fix: `AIC()` comparison of multivariate fits now checks the response
   matrix.** For multivariate fits the response lives in `payload$Y` and
   `payload$y` is `NULL`, so the matching-data guard compared `NULL` with `NULL`

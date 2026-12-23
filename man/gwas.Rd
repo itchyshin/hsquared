@@ -19,7 +19,12 @@ gwas(
 \arguments{
 \item{object}{A fitted Gaussian animal model (\code{hsquared_fit} from the default
 pedigree path); its variance components and pedigree relationship are reused
-so the scan is conditioned on the same covariance the model was fit under.}
+so the scan is conditioned on the same covariance the model was fit under.
+The scan uses only the \code{animal} and \code{residual} variances. A fit that also
+has another variance component (a \code{permanent()} or \code{common_env()} effect, a
+second random effect, or a direct-maternal or random-regression model) is
+refused, because the scan would ignore that variance and report standard
+errors that could be too small. Use a fit with only the animal effect.}
 
 \item{markers}{A numeric matrix of marker dosages with one row per animal in
 the fit's pedigree and one column per marker. Row names are required and
