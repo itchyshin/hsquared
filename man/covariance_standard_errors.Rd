@@ -31,6 +31,22 @@ not the univariate average-information matrix. See the
 information-matrix table on
 \href{https://itchyshin.github.io/hsquared/articles/current-limits.html}{Can I fit and report this?}.
 
+\strong{Step size for covariances.} The Julia engine, not R, computes the
+Hessian, and a newer engine version changed its step for covariances. The
+variances still use \code{fd_step} as a relative step. A covariance now uses ten
+times \code{fd_step} times the standard deviation of its own trait, so the default
+gives 1e-3. Before, the step was relative to the size of the covariance and
+shrank to about 1e-7 when the covariance was near zero, where rounding noise
+in the log-likelihood is as large as the curvature. The new step agreed with
+the exact formula in the engine's test cases (two traits, and three traits
+with small covariances). It does not fix every case: when a trait's genetic
+variance is very small compared with its own residual variance, the standard
+error of that variance can still be badly wrong (5\% to 32\% off in four
+simulated datasets), or the engine can refuse to return one. Do not read
+these standard errors as accurate in general. You cannot set \code{fd_step} from R
+here, and a value above about 1e-3 would make covariance standard errors
+worse. An older engine version still uses the old step.
+
 Heavy caveats (engine multivariate REML validation row, \code{partial}): the strict per-seed
 recovery gate is still a non-pass (7/12 unstructured seeds in the updated
 study), but a 12-seed bias/MCSE study (twin \code{HSquared.jl#78}) shows \strong{no

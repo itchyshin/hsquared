@@ -31,7 +31,9 @@ return \strong{experimental} large-sample (delta-method) standard errors derived
 from the REML average-information matrix on the default univariate
 Gaussian animal-model route. Repeatability, two-effect, and multivariate
 SEs use the observed information from a central finite-difference
-Hessian (\code{fd_step = 1e-4}) instead; see the information-matrix table on
+Hessian (\code{fd_step = 1e-4}) instead (for multivariate covariances the
+engine now scales this step by the trait standard deviation; see
+\code{\link[=covariance_standard_errors]{covariance_standard_errors()}}); see the information-matrix table on
 \href{https://itchyshin.github.io/hsquared/articles/current-limits.html}{Can I fit and report this?}.
 They are available only when an
 \code{hsquared_fit} object contains them; the default Gaussian animal-model fit
