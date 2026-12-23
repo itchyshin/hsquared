@@ -18,7 +18,7 @@ Stop the genome-wide permutation test running where it reports too many false po
 | After the second review (line wrapping in NEWS and two articles only): `test-package-help-honesty.R`, `test-gwas-genome-wide-relatives.R` | the same | 305 and 28 checks, 0 failed |
 | Time of the new check, 100,000 animals | `system.time()` on the check alone | 0.55 s or less on six pedigree shapes |
 
-The full suite and `R CMD check` were not run here.
+Afterwards, on macOS against the matching HSquared.jl branch: the full suite ran 6,795 checks with 0 failed, 0 errors and 8 allowed skips. `R CMD check` without tests, vignettes or manual gave 0 errors, 0 warnings and 0 notes.
 
 ## What was wrong
 

@@ -37,4 +37,4 @@ Two decisions are open for the owner:
 - Whether the nominal columns of a `genome_wide = TRUE` scan should use each marker regression's own residual variance, as plain `method = "single"` does. In 1,000 datasets with no effect (300 unrelated animals, 20 markers, variance split 0.5/0.5 in the fit), 0.480 had a `bonferroni_p` of 0.05 or less, against 0.052 for the plain scan and 0.047 for `genome_wide_p`. This defect is older than this change.
 
 ## Next actions
-The coordinator runs the full suite and the package check, and compares the message and printed text with HSquared.jl.
+Merge the HSquared.jl half first, then this one. The full suite and the package check have passed (see the check log).
