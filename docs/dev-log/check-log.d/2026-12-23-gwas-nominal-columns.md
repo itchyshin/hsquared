@@ -6,7 +6,7 @@ Make the nominal columns beside `genome_wide_p` equal those of plain `method = "
 
 ## Commands and results
 
-Targeted test files only, macOS, live with the matching HSquared.jl branch. The full suite and `R CMD check` were not run.
+Targeted test files only, macOS, live with the matching HSquared.jl branch. Afterwards, on macOS against the same branch, the full suite ran: 6,909 checks, 0 failed, 0 errors, 8 allowed skips. `R CMD check` without tests, vignettes or manual gave 0 errors, 0 warnings and 0 notes.
 
 | Check | Command | Result |
 | :--- | :--- | :--- |

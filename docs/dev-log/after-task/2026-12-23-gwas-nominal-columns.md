@@ -31,7 +31,6 @@ None added. The status word and the covered count do not change.
 ## Known limitations
 - The nominal columns are still not genome-wide calibrated.
 - `calibration$threshold` is the 95% point of the permutation maxima and is for display. `genome_wide_p` is the decision rule, and the two can disagree close to the limit, as before.
-- The full suite and the package check were not run.
 - Older than this change, and left for a separate one: in R, the name of a single marker reaches Julia as text and not as a list. A genome-wide scan or a `method = "mixed"` scan of one marker then stops with "marker_ids must have one entry per marker". A plain `method = "single"` scan of one marker runs, and its numbers do not depend on the name, but the `marker` column holds only the first letter ("s" for "snp1"). The code before this change gives the same results. HSquared.jl runs the genome-wide scan of one marker.
 
 Open for the owner, as before: whether `genome_wide = TRUE` should accept a fit that stopped as `unidentified_ridge`. No reported number depends on how the two variances are split any more, so the case for it is stronger.
