@@ -104,7 +104,7 @@ marker-built ridge is fixed at \code{0.01}; \code{genomic()} has no \code{ridge}
 argument (\code{ridge} exists only on \code{single_step()}). A supplied \code{Ginv} is
 used as given.
 
-A genomic fit records digests of its relationship in
+A \code{target = "genomic"} fit records digests of its relationship in
 \code{fit$result$relationship_provenance}. For a marker fit,
 \code{construction_fingerprint} depends only on the individuals and their order,
 the marker values and names, the method, the allele-frequency source and the

@@ -1,7 +1,7 @@
 # hsquared (development version)
 
-* **A genomic fit from markers records a fingerprint that can be compared
-  between computers.** `fit$result$relationship_provenance` gains
+* **A `target = "genomic"` fit from markers records a fingerprint that can be
+  compared between computers.** `fit$result$relationship_provenance` gains
   `construction_fingerprint`, a digest of the individuals and their order, the
   marker values and names, the method, the allele-frequency source and the
   ridge. The existing `kernel_fingerprint` and `precision_fingerprint` hash every

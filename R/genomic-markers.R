@@ -21,7 +21,7 @@
 #' argument (`ridge` exists only on `single_step()`). A supplied `Ginv` is
 #' used as given.
 #'
-#' A genomic fit records digests of its relationship in
+#' A `target = "genomic"` fit records digests of its relationship in
 #' `fit$result$relationship_provenance`. For a marker fit,
 #' `construction_fingerprint` depends only on the individuals and their order,
 #' the marker values and names, the method, the allele-frequency source and the
