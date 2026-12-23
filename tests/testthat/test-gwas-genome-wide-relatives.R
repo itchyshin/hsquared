@@ -308,4 +308,15 @@ test_that("the printed genome-wide result states the limit of the calibration", 
     fixed = TRUE
   )
   expect_true(all(nchar(lines[grepl("^ ", lines)]) <= 78L))
+
+  # the plain single scan points to genome_wide = TRUE with the same limit
+  scan$genome_wide_p <- NULL
+  lines <- utils::capture.output(print(scan))
+  text <- gsub(" +", " ", paste(lines, collapse = " "))
+  expect_match(
+    text,
+    "`genome_wide_p` column, for unrelated animals with one record each.",
+    fixed = TRUE
+  )
+  expect_true(all(nchar(lines[grepl("^ ", lines)]) <= 78L))
 })

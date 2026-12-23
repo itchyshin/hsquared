@@ -12,6 +12,9 @@ Stop the genome-wide permutation test running where it reports too many false po
 | New test file on the new code | the same | 26 checks, 0 failed, 0 skipped |
 | `test-gwas.R`, live with the matching Julia branch | `testthat::test_file()` with `HSQUARED_JULIA_PROJECT` set | 153 checks, 0 failed, 0 errors, 0 skipped |
 | Other `gwas` test files, live | the same | input guards 12, marker guards 42, design 5 and result 46 checks, 0 failed; fixture parity 7 checks, 0 failed, 1 skipped (its permutation reference holds only on Julia 1.10) |
+| After the review: `test-gwas.R` and `test-gwas-genome-wide-relatives.R`, live, new tests on the code before the repair | the same | 158 checks, 1 failed; 28 checks, 1 failed |
+| The same two files after the repair, live | the same | 158 and 28 checks, 0 failed, 0 errors, 0 skipped |
+| `test-coverage-gwas-result.R`, `test-gwas-marker-guards.R`, `test-package-help-honesty.R`, `test-d41-experimental-honesty.R`, `test-claims-register-a4-c6.R` after the repair | the same | 46, 42, 305, 82 and 7 checks, 0 failed |
 | Time of the new check, 100,000 animals | `system.time()` on the check alone | 0.55 s or less on six pedigree shapes |
 
 The full suite and `R CMD check` were not run here.

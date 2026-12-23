@@ -18,13 +18,23 @@ The new tests failed on the old code (19 of 26 checks). The checks that passed t
 One existing test changed. The live genome-wide scan used related animals (parents and offspring recorded). It now uses 20 unrelated animals with supplied variances, because one record per animal with no relatives cannot separate the animal and residual variances. Its expectations are the same. The related fit it used before is now expected to be refused.
 
 ## Review
-None yet by a separate reviewer.
+A separate reviewer found no wrong refusal or pair in 6,000 random pedigrees, and raised four points. All were reproduced.
+- With unrelated animals and one record each, the default REML fit cannot separate the two variances and ends as `unidentified_ridge`, so `gwas()` refuses it as not converged. `?gwas` now says so and shows how to supply the variances. A live test pins both.
+- The nominal columns beside `genome_wide_p` use the fit's residual variance alone (see Known limitations). `?gwas` now says not to read significance from them. The numbers are not changed.
+- The text printed after a plain `method = "single"` scan recommended `genome_wide = TRUE` without the limit. It now names it.
+- `validation_reference` in the calibration metadata now names unrelated animals with one record each.
+
+The tests for the last two failed before the fix (2 checks). The tests for the first two describe behaviour that did not change, so they passed before it.
 
 ## Public claims
 None added. One claim is narrowed.
 
 ## Known limitations
 Relatives missing from the pedigree are not detected. There is still no genome-wide calibration for related animals or repeated records.
+
+Two decisions are open for the owner:
+- Whether `genome_wide = TRUE` should accept a fit that stopped as `unidentified_ridge`. `genome_wide_p` does not depend on the residual variance, but the default fit of the only allowed kind of data is refused today unless the variances are supplied.
+- Whether the nominal columns of a `genome_wide = TRUE` scan should use each marker regression's own residual variance, as plain `method = "single"` does. In 1,000 datasets with no effect (300 unrelated animals, 20 markers, variance split 0.5/0.5 in the fit), 0.480 had a `bonferroni_p` of 0.05 or less, against 0.052 for the plain scan and 0.047 for `genome_wide_p`. This defect is older than this change.
 
 ## Next actions
 The coordinator runs the full suite and the package check, and compares the message and printed text with HSquared.jl.

@@ -830,7 +830,10 @@ hs_live_gwas_fixture <- function(seed) {
 # uses the fixture above: it uses 20 unrelated animals with one record each. With
 # no relatives the animal and residual variances cannot be estimated apart, so
 # they are supplied (Henderson MME) instead of fitted by REML.
-hs_live_unrelated_gwas_fixture <- function(seed) {
+hs_live_unrelated_gwas_fixture <- function(
+  seed,
+  control = hs_supplied_variances(0.5, 0.5)
+) {
   set.seed(seed)
   ped <- data.frame(id = paste0("a", 1:20), sire = NA, dam = NA)
   n <- nrow(ped)
@@ -846,15 +849,19 @@ hs_live_unrelated_gwas_fixture <- function(seed) {
     data = dat,
     family = stats::gaussian(),
     REML = TRUE,
-    control = hs_control(
-      engine = "julia",
-      engine_control = list(
-        target = "henderson_mme",
-        variance_components = c(sigma_a2 = 0.5, sigma_e2 = 0.5)
-      )
-    )
+    control = control
   )
   list(fit = fit, M = M)
+}
+
+hs_supplied_variances <- function(sigma_a2, sigma_e2) {
+  hs_control(
+    engine = "julia",
+    engine_control = list(
+      target = "henderson_mme",
+      variance_components = c(sigma_a2 = sigma_a2, sigma_e2 = sigma_e2)
+    )
+  )
 }
 
 test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
@@ -901,7 +908,11 @@ test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
   expect_identical(cal$calibration_method, "permutation_addone")
   expect_true(is.na(cal$empirical_type1))
   expect_identical(cal$threshold_scale, "lod")
-  expect_true(nzchar(cal$validation_reference))
+  expect_match(
+    cal$validation_reference,
+    "unrelated animals with one record each",
+    fixed = TRUE
+  )
   expect_identical(cal$scan_method, "single")
   expect_identical(as.integer(cal$n_replicates), 300L)
 
@@ -910,6 +921,40 @@ test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
     "collect(Float64, HSquared.genome_wide_marker_scan(hsq_y, hsq_X, hsq_markers; n_permutations = hsq_nperm, alpha = hsq_alpha, sigma_e2 = hsq_sigma_e2, marker_ids = hsq_marker_ids, rng = Random.MersenneTwister(hsq_seed)).genome_wide_p_values)"
   )
   expect_equal(g$genome_wide_p, direct_gw, tolerance = 1e-10)
+})
+
+test_that("a default fit of unrelated single records is refused, and supplied variances do not move genome_wide_p", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for the live gwas scan."
+  )
+  scan <- function(fx, ...) {
+    gwas(fx$fit, fx$M, method = "single", n_permutations = 50L, seed = 3L, ...)
+  }
+
+  # REML cannot separate the two variances here (?gwas says so)
+  default <- suppressWarnings(
+    hs_live_unrelated_gwas_fixture(4, control = hs_control())
+  )
+  expect_identical(
+    default$fit$result$diagnostics$optimizer_status,
+    "unidentified_ridge"
+  )
+  expect_error(scan(default, genome_wide = TRUE), "did not converge")
+
+  half <- hs_live_unrelated_gwas_fixture(4)
+  most <- hs_live_unrelated_gwas_fixture(
+    4,
+    control = hs_supplied_variances(0.1, 0.9)
+  )
+  gw_half <- scan(half, genome_wide = TRUE)
+  gw_most <- scan(most, genome_wide = TRUE)
+  expect_identical(gw_half$genome_wide_p, gw_most$genome_wide_p)
+  # the nominal columns beside it do depend on the supplied residual variance;
+  # the plain single scan does not read it
+  expect_equal(gw_half$chisq * 0.5, gw_most$chisq * 0.9, tolerance = 1e-10)
+  expect_equal(scan(half)$chisq, scan(most)$chisq, tolerance = 1e-10)
 })
 
 test_that("gwas() refuses a live fit whose V_A optimum is on the zero boundary", {

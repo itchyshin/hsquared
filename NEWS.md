@@ -12,8 +12,13 @@
   them. Use `method = "mixed"` and read its `bonferroni_p` column, which is not
   a calibrated genome-wide test either. The genome-wide calibration is for
   unrelated animals with one record each, as far as the pedigree shows:
-  relatives missing from the pedigree are not detected. `gwas()` without
-  `genome_wide` is unchanged.
+  relatives missing from the pedigree are not detected. With unrelated
+  animals and one record each a default fit is usually refused because it did
+  not converge, since REML cannot separate the two variances; `?gwas` shows how
+  to supply them. `?gwas` now also says to read significance from `genome_wide_p` only in that scan: its nominal columns
+  leave out the animal variance and can be far too small. That is not new, and
+  the numbers are not changed. The scans of `gwas()` without `genome_wide` are
+  unchanged; the text printed for `method = "single"` now names the limit.
 
 * **A `target = "genomic"` fit from markers records a fingerprint that can be
   compared between computers.** `fit$result$relationship_provenance` gains

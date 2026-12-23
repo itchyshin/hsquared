@@ -135,6 +135,33 @@ For related animals or repeated records use \code{method = "mixed"} and read its
 simulation above ran it only with one record each and only at the true
 variances (0.035 to 0.055 for the sib designs), not at estimated ones.
 
+\strong{With unrelated animals and one record each, a default fit is usually
+refused.} REML cannot separate the animal and residual variances, so
+\code{gwas()} usually stops because the fit did not converge. Supply the two
+variances when you fit the model:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{hsquared(
+  y ~ animal(1 | id, pedigree = ped),
+  data = dat,
+  control = hs_control(engine = "julia", engine_control = list(
+    target = "henderson_mme",
+    variance_components = c(sigma_a2 = 0.5, sigma_e2 = 0.5)
+  ))
+)
+}\if{html}{\out{</div>}}
+
+\code{genome_wide_p} does not depend on the values you supply.
+
+\strong{With \code{genome_wide = TRUE}, read significance from \code{genome_wide_p} only.} The
+\code{se}, \code{z}, \code{chisq}, \code{lod}, \code{p_value}, \code{bonferroni_p} and \code{bh_qvalue} columns of
+that scan use the fit's residual variance alone and leave out the animal
+variance, so their p-values can be far too small. In a simulation of 1,000
+datasets (300 unrelated animals, 20 markers with no effect, a true variance of
+1 split in the fit as 0.5 animal and 0.5 residual), 0.480 of datasets had a
+\code{bonferroni_p} of 0.05 or less. For the nominal columns run \code{method = "single"}
+without \code{genome_wide}, which uses each marker regression's own residual
+variance (0.052 on the same datasets).
+
 A leave-one-group-out (LOCO) scan is available with \code{method = "loco"} and a
 \code{marker_groups} argument: when a marker is tested, the genomic relationship
 correction is built from the markers \strong{not} in that marker's group (e.g. its
