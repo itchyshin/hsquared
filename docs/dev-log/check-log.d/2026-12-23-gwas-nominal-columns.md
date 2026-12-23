@@ -6,7 +6,7 @@ Make the nominal columns beside `genome_wide_p` equal those of plain `method = "
 
 ## Commands and results
 
-Targeted test files only, macOS, live with the matching HSquared.jl branch. Afterwards, on macOS against the same branch, the full suite ran: 6,909 checks, 0 failed, 0 errors, 8 allowed skips. `R CMD check` without tests, vignettes or manual gave 0 errors, 0 warnings and 0 notes.
+Targeted test files only, macOS, live with the matching HSquared.jl branch. Afterwards, on macOS against the same branch, the full suite ran on the final code: 6,911 checks, 0 failed, 0 errors, 8 allowed skips. `R CMD check` without tests or manual, vignette included, gave 0 errors, 0 warnings and 0 notes.
 
 | Check | Command | Result |
 | :--- | :--- | :--- |
@@ -16,6 +16,12 @@ Targeted test files only, macOS, live with the matching HSquared.jl branch. Afte
 | `test-gwas-genome-wide-relatives.R`, `test-coverage-gwas-result.R`, `test-gwas-input-guards.R`, `test-gwas-marker-guards.R`, `test-coverage-gwas-genome-wide-design.R` | the same | 28, 46, 12, 42 and 5 checks, 0 failed |
 | `test-package-help-honesty.R`, `test-d41-experimental-honesty.R`, `test-claims-register-a4-c6.R` | the same | 305, 82 and 7 checks, 0 failed |
 | The threshold in R and in Julia on 2,997 random inputs, with ties and exact fits | `hs_gwas_lod_threshold()` against `HSquared._gwas_lod_threshold` | largest relative difference 3e-12; the same markers at or above it in all |
+
+## The tie fix
+
+The rows above ran before one more fix. The full Julia suite on 1.12 found three equally associated markers, next to a nearly exact fit, whose LOD scores were rounding noise; one of them missed the reported threshold. Tied markers (within a relative 1e-12) now all reach it when one of them does. The new test for this failed on the old code. `test-gwas-genome-wide-nominal.R` now has 113 checks, 0 failed.
+
+A separate AI agent checked the tie rule on about 60,000 random inputs in R and compared 2,994 inputs between R and Julia, with no wrong selection. R and Julia differ on missing values in the inputs of this internal function, which the engine does not produce.
 
 ## What was wrong
 
