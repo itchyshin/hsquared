@@ -41,15 +41,15 @@
 #'   pedigree path); its variance components and pedigree relationship are reused
 #'   so the scan is conditioned on the same covariance the model was fit under.
 #'   The scan uses only the `animal` and `residual` variances. A fit that also
-#'   has another variance component (a `permanent()` or `common_env()` effect, a
-#'   second random effect, or a direct-maternal or random-regression model) is
-#'   refused by `method = "mixed"`, `"loco"` and `genome_wide = TRUE`, because
+#'   has another variance component (a `permanent()` or `common_env()` effect, or a
+#'   second random effect) is refused by `method = "mixed"`, `"loco"` and `genome_wide = TRUE`, because
 #'   the scan would ignore that variance and report standard errors that could be
 #'   too small. Use a fit with only the animal effect; the variance you leave out
 #'   then goes into the animal variance, the residual, or both, so do not read
 #'   heritability from that fit. `method = "single"` without `genome_wide` reads
 #'   neither variance, so it works on such a fit and gives the same scan as the
-#'   animal-only fit.
+#'   animal-only fit. Direct-maternal and random-regression fits are refused by
+#'   every method.
 #' @param markers A numeric matrix of marker dosages with one row per animal in
 #'   the fit's pedigree and one column per marker. Row names are required and
 #'   must match the fit's pedigree IDs exactly; they are reordered to the fit's

@@ -376,6 +376,17 @@ test_that("gwas() refuses a fit with a variance component it would ignore (no en
     "needs a fit reporting `animal` and `residual`",
     fixed = TRUE
   )
+  # ... by every method, plain `single` included
+  for (parts in list(
+    c("direct", "maternal", "covariance", "residual"),
+    c("K_g_legendre0", "K_g_legendre1", "residual")
+  )) {
+    expect_error(
+      gwas(hs_mock_gwas_fit(components = parts), m4, method = "single"),
+      "needs a fit reporting `animal` and `residual`",
+      fixed = TRUE
+    )
+  }
 })
 
 test_that("gwas(method = 'single') on a repeatability fit equals the animal-only scan (live)", {

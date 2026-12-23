@@ -21,15 +21,15 @@ gwas(
 pedigree path); its variance components and pedigree relationship are reused
 so the scan is conditioned on the same covariance the model was fit under.
 The scan uses only the \code{animal} and \code{residual} variances. A fit that also
-has another variance component (a \code{permanent()} or \code{common_env()} effect, a
-second random effect, or a direct-maternal or random-regression model) is
-refused by \code{method = "mixed"}, \code{"loco"} and \code{genome_wide = TRUE}, because
+has another variance component (a \code{permanent()} or \code{common_env()} effect, or a
+second random effect) is refused by \code{method = "mixed"}, \code{"loco"} and \code{genome_wide = TRUE}, because
 the scan would ignore that variance and report standard errors that could be
 too small. Use a fit with only the animal effect; the variance you leave out
 then goes into the animal variance, the residual, or both, so do not read
 heritability from that fit. \code{method = "single"} without \code{genome_wide} reads
 neither variance, so it works on such a fit and gives the same scan as the
-animal-only fit.}
+animal-only fit. Direct-maternal and random-regression fits are refused by
+every method.}
 
 \item{markers}{A numeric matrix of marker dosages with one row per animal in
 the fit's pedigree and one column per marker. Row names are required and
