@@ -103,6 +103,9 @@ devtools::check()
 
 Use `air format .` after R code changes when `air` is available.
 
+Live suite with the skip list (list in `tools/allowed-skips.tsv`, for current Julia, not 1.10; fails on any unlisted skip, failure, error, missing test file or coverage drop):
+`HSQUARED_JULIA_PROJECT=<HSquared.jl> Rscript tools/check_skips.R`
+
 ```sh
 bash tools/preamble_cap.sh   # AGENTS.md + CLAUDE.md are re-read every session -- keep them small
 ```
