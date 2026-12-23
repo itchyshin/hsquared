@@ -951,10 +951,11 @@ test_that("a default fit of unrelated single records is refused, and supplied va
   gw_half <- scan(half, genome_wide = TRUE)
   gw_most <- scan(most, genome_wide = TRUE)
   expect_identical(gw_half$genome_wide_p, gw_most$genome_wide_p)
-  # the nominal columns beside it do depend on the supplied residual variance;
-  # the plain single scan does not read it
-  expect_equal(gw_half$chisq * 0.5, gw_most$chisq * 0.9, tolerance = 1e-10)
-  expect_equal(scan(half)$chisq, scan(most)$chisq, tolerance = 1e-10)
+  # the nominal columns beside it are the plain single scan's, which reads
+  # neither supplied variance
+  expect_identical(gw_half$chisq, scan(half)$chisq)
+  expect_identical(gw_half$bonferroni_p, scan(half)$bonferroni_p)
+  expect_identical(gw_half$chisq, gw_most$chisq)
 })
 
 test_that("gwas() refuses a live fit whose V_A optimum is on the zero boundary", {

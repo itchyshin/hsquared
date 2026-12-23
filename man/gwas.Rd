@@ -152,15 +152,16 @@ variances when you fit the model:
 
 \code{genome_wide_p} does not depend on the values you supply.
 
-\strong{With \code{genome_wide = TRUE}, read significance from \code{genome_wide_p} only.} The
-\code{se}, \code{z}, \code{chisq}, \code{lod}, \code{p_value}, \code{bonferroni_p} and \code{bh_qvalue} columns of
-that scan use the fit's residual variance alone and leave out the animal
-variance, so their p-values can be far too small. In a simulation of 1,000
-datasets (300 unrelated animals, 20 markers with no effect, a true variance of
-1 split in the fit as 0.5 animal and 0.5 residual), 0.480 of datasets had a
-\code{bonferroni_p} of 0.05 or less. For the nominal columns run \code{method = "single"}
-without \code{genome_wide}, which uses each marker regression's own residual
-variance (0.052 on the same datasets).
+\strong{With \code{genome_wide = TRUE}, the nominal columns are those of the plain
+\code{method = "single"} scan.} The \code{se}, \code{z}, \code{chisq}, \code{lod}, \code{p_value},
+\code{bonferroni_p} and \code{bh_qvalue} columns use each marker regression's own
+residual variance, so they do not depend on the variances you supply either.
+They are still not genome-wide calibrated: read genome-wide significance from
+\code{genome_wide_p}. The \code{threshold} in the \code{calibration} attribute is on the scale
+of the \code{lod} column. It is the 95\% point of the permutation maxima, for
+display; \code{genome_wide_p} is the decision rule, and the two can disagree close
+to the limit. When only a marker that fits the phenotype exactly could reach
+the threshold, it is the largest number the computer can hold.
 
 A leave-one-group-out (LOCO) scan is available with \code{method = "loco"} and a
 \code{marker_groups} argument: when a marker is tested, the genomic relationship
