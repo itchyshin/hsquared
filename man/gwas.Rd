@@ -54,11 +54,13 @@ with one group label per marker column (for example a chromosome label).
 Markers in a group are tested with a genomic relationship built from all
 \strong{other} groups. Needs at least two distinct, non-missing labels.}
 
-\item{genome_wide}{Logical; if \code{TRUE} (requires \code{method = "single"} and an
-intercept-only fixed-effect design), add a genome-wide-calibrated
-\code{genome_wide_p} column via the exact per-dataset add-one permutation rule
-(see Details). Defaults to \code{FALSE} (nominal p-values only). A fit with
-covariates is refused: that scope is not type-I-control validated.}
+\item{genome_wide}{Logical; if \code{TRUE} (requires \code{method = "single"}, an
+intercept-only fixed-effect design, and unrelated animals with one record
+each), add a genome-wide-calibrated \code{genome_wide_p} column via the exact
+per-dataset add-one permutation rule (see Details). Defaults to \code{FALSE}
+(nominal p-values only). A fit with covariates is refused: that scope is not
+type-I-control validated. A fit with related animals or repeated records is
+refused: the permutation test reports too many false positives there.}
 
 \item{n_permutations}{Number of permutations for the genome-wide null when
 \code{genome_wide = TRUE} (default 1000). The add-one floor is \code{1/(n_permutations+1)}.}
@@ -100,13 +102,65 @@ analysis the permutation null is rebuilt from the analysed phenotype (\code{y}
 permuted conditional on \code{X}, re-scanned \code{n_permutations} times), and the
 genome-wide p is \verb{(1 + #\{null max >= observed\})/(n_permutations + 1)}. This is the
 HSquared.jl \code{genome_wide_marker_scan} engine call, whose family-wise type-I
-control is validated at validation and production scale (the per-dataset add-one
-REBUILD gate; the anti-conservative \code{(1-alpha)} quantile rule is NOT used). The
+control is validated, for unrelated animals with one record each, at validation
+and production scale (the per-dataset add-one REBUILD gate; the
+anti-conservative \code{(1-alpha)} quantile rule is NOT used). The
 result carries a \code{calibration} attribute (method \code{permutation_addone},
 \code{empirical_type1 = NA} because the per-dataset rule's validity is by construction
 and externally validated, named in \code{validation_reference}). SCOPE: fixed-effect /
 intercept-only; the relatedness-corrected mixed-model genome-wide null is NOT yet
 calibrated, so \code{genome_wide = TRUE} is rejected for \code{method = "mixed"}/\code{"loco"}.
+
+\strong{Unrelated animals with one record each.} The permutation test treats records
+as interchangeable, so \code{genome_wide = TRUE} stops when an animal has more than
+one record, or when two animals with records are related in the fit's pedigree
+(they share an ancestor, or one is an ancestor of the other). It stops whatever
+the estimated animal variance is. Animals in the pedigree without records do
+not matter by themselves. Relatives that are missing from the pedigree are not
+detected. In a simulation of 1,000 datasets per case (300 records, 300 markers
+with no effect, 199 permutations, nominal level 0.05), the share of datasets
+with at least one false positive was:
+\itemize{
+\item 0.044 for unrelated animals;
+\item 0.055, 0.240 and 0.509 for full sibs (60 families of 5) at heritability 0,
+0.3 and 0.6;
+\item 0.079 and 0.127 for paternal half sibs (60 families of 5) at heritability
+0.3 and 0.6;
+\item 0.050, 0.532 and 0.955 for 100 unrelated animals with 3 records each, when
+the animal effect held 0, 0.3 and 0.6 of the variance.
+}
+
+For related animals or repeated records use \code{method = "mixed"} and read its
+\code{bonferroni_p} column. That is not a calibrated genome-wide test either: the
+simulation above ran it only with one record each and only at the true
+variances (0.035 to 0.055 for the sib designs), not at estimated ones.
+
+\strong{With unrelated animals and one record each, a default fit is usually
+refused.} REML cannot separate the animal and residual variances, so
+\code{gwas()} usually stops because the fit did not converge. Supply the two
+variances when you fit the model:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{hsquared(
+  y ~ animal(1 | id, pedigree = ped),
+  data = dat,
+  control = hs_control(engine = "julia", engine_control = list(
+    target = "henderson_mme",
+    variance_components = c(sigma_a2 = 0.5, sigma_e2 = 0.5)
+  ))
+)
+}\if{html}{\out{</div>}}
+
+\code{genome_wide_p} does not depend on the values you supply.
+
+\strong{With \code{genome_wide = TRUE}, read significance from \code{genome_wide_p} only.} The
+\code{se}, \code{z}, \code{chisq}, \code{lod}, \code{p_value}, \code{bonferroni_p} and \code{bh_qvalue} columns of
+that scan use the fit's residual variance alone and leave out the animal
+variance, so their p-values can be far too small. In a simulation of 1,000
+datasets (300 unrelated animals, 20 markers with no effect, a true variance of
+1 split in the fit as 0.5 animal and 0.5 residual), 0.480 of datasets had a
+\code{bonferroni_p} of 0.05 or less. For the nominal columns run \code{method = "single"}
+without \code{genome_wide}, which uses each marker regression's own residual
+variance (0.052 on the same datasets).
 
 A leave-one-group-out (LOCO) scan is available with \code{method = "loco"} and a
 \code{marker_groups} argument: when a marker is tested, the genomic relationship

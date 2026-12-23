@@ -1,5 +1,26 @@
 # hsquared (development version)
 
+* **Behaviour change: `gwas(genome_wide = TRUE)` now refuses related animals and
+  repeated records.** Calls that used to run now stop. The permutation test
+  treats records as interchangeable. In a simulation of 1,000 datasets per case
+  (300 records, 300 markers with no effect, 199 permutations, nominal level
+  0.05) the share of datasets with a false positive was 0.044 for unrelated
+  animals, up to 0.509 for full sibs, up to 0.127 for paternal half sibs and up
+  to 0.955 for unrelated animals with 3 records each. `gwas()` now stops when an
+  animal has more than one record, or when two animals with records share an
+  ancestor or one is an ancestor of the other in the fit's pedigree, and names
+  them. Use `method = "mixed"` and read its `bonferroni_p` column, which is not
+  a calibrated genome-wide test either. The genome-wide calibration is for
+  unrelated animals with one record each, as far as the pedigree shows:
+  relatives missing from the pedigree are not detected. With unrelated
+  animals and one record each a default fit is usually refused because it did
+  not converge, since REML cannot separate the two variances; `?gwas` shows how
+  to supply them. `?gwas` now also says to read significance from
+  `genome_wide_p` only in that scan: its nominal columns leave out the animal
+  variance and can be far too small. That is not new, and the numbers are not
+  changed. The scans of `gwas()` without `genome_wide` are unchanged; the text
+  printed for `method = "single"` now names the limit.
+
 * **A `target = "genomic"` fit from markers records a fingerprint that can be
   compared between computers.** `fit$result$relationship_provenance` gains
   `construction_fingerprint`, a digest of the individuals and their order, the

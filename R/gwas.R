@@ -21,13 +21,65 @@
 #' permuted conditional on `X`, re-scanned `n_permutations` times), and the
 #' genome-wide p is `(1 + #{null max >= observed})/(n_permutations + 1)`. This is the
 #' HSquared.jl `genome_wide_marker_scan` engine call, whose family-wise type-I
-#' control is validated at validation and production scale (the per-dataset add-one
-#' REBUILD gate; the anti-conservative `(1-alpha)` quantile rule is NOT used). The
+#' control is validated, for unrelated animals with one record each, at validation
+#' and production scale (the per-dataset add-one REBUILD gate; the
+#' anti-conservative `(1-alpha)` quantile rule is NOT used). The
 #' result carries a `calibration` attribute (method `permutation_addone`,
 #' `empirical_type1 = NA` because the per-dataset rule's validity is by construction
 #' and externally validated, named in `validation_reference`). SCOPE: fixed-effect /
 #' intercept-only; the relatedness-corrected mixed-model genome-wide null is NOT yet
 #' calibrated, so `genome_wide = TRUE` is rejected for `method = "mixed"`/`"loco"`.
+#'
+#' **Unrelated animals with one record each.** The permutation test treats records
+#' as interchangeable, so `genome_wide = TRUE` stops when an animal has more than
+#' one record, or when two animals with records are related in the fit's pedigree
+#' (they share an ancestor, or one is an ancestor of the other). It stops whatever
+#' the estimated animal variance is. Animals in the pedigree without records do
+#' not matter by themselves. Relatives that are missing from the pedigree are not
+#' detected. In a simulation of 1,000 datasets per case (300 records, 300 markers
+#' with no effect, 199 permutations, nominal level 0.05), the share of datasets
+#' with at least one false positive was:
+#'
+#' * 0.044 for unrelated animals;
+#' * 0.055, 0.240 and 0.509 for full sibs (60 families of 5) at heritability 0,
+#'   0.3 and 0.6;
+#' * 0.079 and 0.127 for paternal half sibs (60 families of 5) at heritability
+#'   0.3 and 0.6;
+#' * 0.050, 0.532 and 0.955 for 100 unrelated animals with 3 records each, when
+#'   the animal effect held 0, 0.3 and 0.6 of the variance.
+#'
+#' For related animals or repeated records use `method = "mixed"` and read its
+#' `bonferroni_p` column. That is not a calibrated genome-wide test either: the
+#' simulation above ran it only with one record each and only at the true
+#' variances (0.035 to 0.055 for the sib designs), not at estimated ones.
+#'
+#' **With unrelated animals and one record each, a default fit is usually
+#' refused.** REML cannot separate the animal and residual variances, so
+#' `gwas()` usually stops because the fit did not converge. Supply the two
+#' variances when you fit the model:
+#'
+#' ```
+#' hsquared(
+#'   y ~ animal(1 | id, pedigree = ped),
+#'   data = dat,
+#'   control = hs_control(engine = "julia", engine_control = list(
+#'     target = "henderson_mme",
+#'     variance_components = c(sigma_a2 = 0.5, sigma_e2 = 0.5)
+#'   ))
+#' )
+#' ```
+#'
+#' `genome_wide_p` does not depend on the values you supply.
+#'
+#' **With `genome_wide = TRUE`, read significance from `genome_wide_p` only.** The
+#' `se`, `z`, `chisq`, `lod`, `p_value`, `bonferroni_p` and `bh_qvalue` columns of
+#' that scan use the fit's residual variance alone and leave out the animal
+#' variance, so their p-values can be far too small. In a simulation of 1,000
+#' datasets (300 unrelated animals, 20 markers with no effect, a true variance of
+#' 1 split in the fit as 0.5 animal and 0.5 residual), 0.480 of datasets had a
+#' `bonferroni_p` of 0.05 or less. For the nominal columns run `method = "single"`
+#' without `genome_wide`, which uses each marker regression's own residual
+#' variance (0.052 on the same datasets).
 #'
 #' A leave-one-group-out (LOCO) scan is available with `method = "loco"` and a
 #' `marker_groups` argument: when a marker is tested, the genomic relationship
@@ -69,11 +121,13 @@
 #'   with one group label per marker column (for example a chromosome label).
 #'   Markers in a group are tested with a genomic relationship built from all
 #'   **other** groups. Needs at least two distinct, non-missing labels.
-#' @param genome_wide Logical; if `TRUE` (requires `method = "single"` and an
-#'   intercept-only fixed-effect design), add a genome-wide-calibrated
-#'   `genome_wide_p` column via the exact per-dataset add-one permutation rule
-#'   (see Details). Defaults to `FALSE` (nominal p-values only). A fit with
-#'   covariates is refused: that scope is not type-I-control validated.
+#' @param genome_wide Logical; if `TRUE` (requires `method = "single"`, an
+#'   intercept-only fixed-effect design, and unrelated animals with one record
+#'   each), add a genome-wide-calibrated `genome_wide_p` column via the exact
+#'   per-dataset add-one permutation rule (see Details). Defaults to `FALSE`
+#'   (nominal p-values only). A fit with covariates is refused: that scope is not
+#'   type-I-control validated. A fit with related animals or repeated records is
+#'   refused: the permutation test reports too many false positives there.
 #' @param n_permutations Number of permutations for the genome-wide null when
 #'   `genome_wide = TRUE` (default 1000). The add-one floor is `1/(n_permutations+1)`.
 #' @param seed Integer RNG seed for the genome-wide permutation null (default 1), so
@@ -166,6 +220,7 @@ gwas.hsquared_fit <- function(
   payload <- object$payload
   if (genome_wide) {
     hs_validate_gwas_genome_wide_design(payload$X)
+    hs_validate_gwas_genome_wide_records(payload$Z, payload$pedigree)
   }
   vc <- object$result$variance_components
   sigma_a2 <- vc$estimate[vc$component == "animal"][[1L]]
@@ -321,7 +376,8 @@ gwas.hsquared_fit <- function(
         "HSquared.jl production REBUILD gate ",
         "(https://github.com/itchyshin/HSquared.jl/blob/main/sim/phase5_qtl_rebuild_production_gate.jl): per-dataset add-one ",
         "permutation type-I 0.0504/0.0542 at alpha=0.05 (fixed-effect, ",
-        "intercept-only); the (1-alpha) quantile rule is anti-conservative (#202)."
+        "intercept-only, unrelated animals with one record each); ",
+        "the (1-alpha) quantile rule is anti-conservative (#202)."
       )
     )
   }
@@ -442,6 +498,69 @@ hs_validate_gwas_genome_wide_design <- function(X) {
     "validated. Refit without covariates or run `genome_wide = FALSE`.",
     call. = FALSE
   )
+}
+
+# The permutation test treats records as interchangeable, so genome_wide = TRUE
+# needs one record per animal and no two recorded animals with an additive
+# relationship above 0: no shared ancestor, and neither an ancestor of the other.
+# Records are taken in order. The first one that is related to an earlier one
+# stops the walk, and is named with the earliest record it is related to.
+hs_validate_gwas_genome_wide_records <- function(Z, pedigree) {
+  entries <- Matrix::summary(methods::as(
+    methods::as(Z, "CsparseMatrix"),
+    "generalMatrix"
+  ))
+  entries <- entries[entries$x != 0, ]
+  animals <- entries$j[order(entries$i)]
+  ids <- as.character(pedigree$id)
+  repeated <- anyDuplicated(animals)
+  if (repeated > 0L) {
+    stop(
+      "`genome_wide = TRUE` needs one record per animal and unrelated ",
+      "animals. Animal `",
+      ids[[animals[[repeated]]]],
+      "` has more than one record. The permutation test treats records as ",
+      "interchangeable, so with repeated records it reports too many false ",
+      "positives. Use `method = \"mixed\"` and read its `bonferroni_p` column ",
+      "instead.",
+      call. = FALSE
+    )
+  }
+  # Every unknown-parent code matches no ID and becomes NA. Matching by ID does
+  # not depend on parents being listed before their offspring.
+  sire <- match(as.character(pedigree$sire), ids)
+  dam <- match(as.character(pedigree$dam), ids)
+  # `reached[a]` is the record whose animal is, or descends from, animal `a`.
+  # Until a related pair appears the records share nobody, so each animal is
+  # walked once, and an animal already reached needs no walk past it.
+  reached <- integer(length(ids))
+  for (record in seq_along(animals)) {
+    line <- animals[[record]]
+    related <- integer()
+    while (length(line) > 0L) {
+      owner <- reached[line]
+      related <- c(related, owner[owner != 0L & owner != record])
+      line <- unique(line[owner == 0L])
+      reached[line] <- record
+      line <- c(sire[line], dam[line])
+      line <- line[!is.na(line)]
+    }
+    if (length(related) > 0L) {
+      stop(
+        "`genome_wide = TRUE` needs one record per animal and unrelated ",
+        "animals. Animals `",
+        ids[[animals[[min(related)]]]],
+        "` and `",
+        ids[[animals[[record]]]],
+        "` are related in the pedigree. The permutation test treats records ",
+        "as interchangeable, so with related animals it reports too many false ",
+        "positives. Use `method = \"mixed\"` and read its `bonferroni_p` column ",
+        "instead.",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(TRUE)
 }
 
 hs_validate_gwas_markers <- function(markers, payload) {
@@ -809,14 +928,23 @@ print.hs_gwas <- function(x, ...) {
     if ("genome_wide_p" %in% names(x)) {
       cal <- attr(x, "calibration")
       cat(
-        "  The `genome_wide_p` column IS genome-wide calibrated: the exact\n"
+        "  The `genome_wide_p` column IS genome-wide calibrated for unrelated\n"
       )
       cat(
-        "  per-dataset add-one permutation p (HSquared.jl `genome_wide_marker_scan`,\n"
+        "  animals with one record each, as far as the pedigree shows. Relatives\n"
+      )
+      cat(
+        "  missing from the pedigree are not detected. It is the exact per-dataset\n"
+      )
+      cat(
+        "  add-one permutation p (HSquared.jl `genome_wide_marker_scan`,\n"
       )
       cat(sprintf(
-        "  %s, type-I-control validated). Significant when genome_wide_p <= %.2g.\n",
-        cal$calibration_method %||% "permutation_addone",
+        "  %s, type-I-control validated).\n",
+        cal$calibration_method %||% "permutation_addone"
+      ))
+      cat(sprintf(
+        "  Significant when genome_wide_p <= %.2g.\n",
         cal$alpha %||% 0.05
       ))
       cat(
@@ -831,7 +959,10 @@ print.hs_gwas <- function(x, ...) {
         "  only). Pass `genome_wide = TRUE` for a calibrated `genome_wide_p`\n"
       )
       cat(
-        "  column. Do not report genome-wide significance from the nominal p's.\n"
+        "  column, for unrelated animals with one record each. Do not report\n"
+      )
+      cat(
+        "  genome-wide significance from the nominal p's.\n"
       )
     }
     out <- x
