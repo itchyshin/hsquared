@@ -3,8 +3,11 @@
 * **Clearer message when a multivariate fit stops at its iteration limit.** The
   non-convergence warning for a `target = "multivariate"` fit now says that, if
   the iterations used equal the limit (2000 by default), the optimizer stopped
-  at the limit before the fit finished, and shows how to raise it:
-  `engine_control = list(iterations = 10000L)`. In the four-trait
+  at the limit before the fit finished, and shows how to raise it: add
+  `iterations = 10000L` to your existing `engine_control` list and keep its other
+  entries (`target`, `genetic_structure`, `rank`, `julia_project`). Replacing
+  `engine_control` with `list(iterations = 10000L)` alone would refit a different
+  model (an unstructured G instead of a factor-analytic one). In the four-trait
   factor-analytic example this was tested on, a limit of 10000 converged after
   5209 iterations in about 3.6 minutes, against 1.4 minutes for the 2000 that
   stopped. Only the text changes; no fit changes.
@@ -16,7 +19,9 @@
   one simulated example (60 animals, 180 records) a repeatability fit gave
   standard errors about one third of those from the animal-only fit, and a
   marker with no effect scored p = 5e-8. `gwas()` now stops and says which
-  variance it would ignore and which fit to use instead. Direct-maternal and
+  variance it would ignore and which fit to use instead, and warns that the
+  variance left out then goes into the animal variance, the residual, or both,
+  so heritability should not be read from the animal-only fit. Direct-maternal and
   random-regression fits were already refused. Fits with only `animal` and
   `residual` are unchanged.
 

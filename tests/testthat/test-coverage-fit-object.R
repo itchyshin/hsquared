@@ -184,7 +184,7 @@ test_that("the multivariate non-convergence warning names the iteration count", 
   )
   expect_warning(
     hsquared:::hs_warn_if_unusable_fit(fit),
-    "The optimizer used 2000 iterations. If that is its iteration limit (the default is 2000), it stopped at the limit before the fit finished. Raise the limit and refit, for example `engine_control = list(iterations = 10000L)`; a larger limit can take several times as long.",
+    "The optimizer used 2000 iterations. If that is its iteration limit (the default is 2000), it stopped at the limit before the fit finished. Raise the limit and refit by adding `iterations = 10000L` to your existing `engine_control` list and keeping its other entries (such as `target`, `genetic_structure` and `rank`), because dropping them changes the model; a larger limit can take several times as long.",
     fixed = TRUE
   )
 })

@@ -332,7 +332,8 @@ test_that("gwas() refuses a fit with a variance component it would ignore (no en
         extra,
         "`, which the scan would ignore, so its standard errors and p-values could be too small. ",
         "Use a fit with only the animal effect instead, for example `y ~ animal(1 | id, pedigree = ped)`; ",
-        "the animal variance then also holds the variance you left out."
+        "the variance you left out then goes into the animal variance, the residual, or both, ",
+        "so do not read heritability from the animal-only fit."
       )
     )
   }

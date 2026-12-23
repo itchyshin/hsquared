@@ -24,7 +24,9 @@ The scan uses only the \code{animal} and \code{residual} variances. A fit that a
 has another variance component (a \code{permanent()} or \code{common_env()} effect, a
 second random effect, or a direct-maternal or random-regression model) is
 refused, because the scan would ignore that variance and report standard
-errors that could be too small. Use a fit with only the animal effect.}
+errors that could be too small. Use a fit with only the animal effect; the
+variance you leave out then goes into the animal variance, the residual, or
+both, so do not read heritability from that fit.}
 
 \item{markers}{A numeric matrix of marker dosages with one row per animal in
 the fit's pedigree and one column per marker. Row names are required and
