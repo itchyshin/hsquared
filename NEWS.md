@@ -1,5 +1,20 @@
 # hsquared (development version)
 
+* **Behaviour change: the nominal columns of `gwas(genome_wide = TRUE)` are now
+  those of the plain `method = "single"` scan.** The `se`, `z`, `chisq`, `lod`,
+  `p_value`, `bonferroni_p` and `bh_qvalue` columns used the fit's residual
+  variance alone and left out the animal variance, so their p-values could be
+  far too small. In 1,000 simulated datasets with no effect (300 unrelated
+  animals, 20 markers, a variance of 1 split in the fit as 0.5 animal and 0.5
+  residual), 0.492 had a `bonferroni_p` of 0.05 or less before and 0.057 after.
+  The columns now use each marker regression's own residual variance. The
+  `threshold` in the `calibration` attribute moves to the scale of the `lod`
+  column, so the same markers are at or above it as before. `genome_wide_p` does
+  not change. The nominal columns are still not genome-wide calibrated. When plain
+  `method = "single"` refuses the data because a marker regression leaves no
+  residual variance or no residual degrees of freedom, `genome_wide = TRUE` now
+  refuses it too. No other scan changes.
+
 * **Behaviour change: `gwas(genome_wide = TRUE)` now refuses related animals and
   repeated records.** Calls that used to run now stop. The permutation test
   treats records as interchangeable. In a simulation of 1,000 datasets per case
@@ -15,11 +30,8 @@
   relatives missing from the pedigree are not detected. With unrelated
   animals and one record each a default fit is usually refused because it did
   not converge, since REML cannot separate the two variances; `?gwas` shows how
-  to supply them. `?gwas` now also says to read significance from
-  `genome_wide_p` only in that scan: its nominal columns leave out the animal
-  variance and can be far too small. That is not new, and the numbers are not
-  changed. The scans of `gwas()` without `genome_wide` are unchanged; the text
-  printed for `method = "single"` now names the limit.
+  to supply them. The scans of `gwas()` without `genome_wide` are unchanged; the
+  text printed for `method = "single"` now names the limit.
 
 * **A `target = "genomic"` fit from markers records a fingerprint that can be
   compared between computers.** `fit$result$relationship_provenance` gains
