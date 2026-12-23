@@ -206,6 +206,17 @@ test_that("the threshold follows the lod column to its new scale", {
       c(FALSE, FALSE, TRUE)
     )
   }
+  # equally associated markers that rounding splits all reach it, also next to an
+  # exact fit, where their LOD scores are rounding noise. No marker reaches it
+  # when only rounding puts them just below.
+  below <- 9 * (1 - .Machine$double.eps)
+  noisy <- c(1e60, 3e60, 0.2, 5e60)
+  expect_identical(
+    noisy >= lod_threshold(9, c(below, 9, 7, below), noisy, y, 0.5),
+    c(TRUE, TRUE, FALSE, TRUE)
+  )
+  near <- new_lod(c(below, 7), 0.5)
+  expect_false(any(near >= lod_threshold(9, c(below, 7), near, y, 0.5)))
   # a threshold that only an exact fit reaches is finite and above every marker
   exact <- lod_threshold(sst / 0.5, chisq, new_lod(chisq, 0.5), y, 0.5)
   expect_true(is.finite(exact) && all(new_lod(chisq, 0.5) < exact))

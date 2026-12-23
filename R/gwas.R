@@ -416,10 +416,10 @@ hs_gwas_genome_wide_calibration <- function(raw, n_permutations, seed) {
 # chi-square ssr * (n - 2) / (sst - ssr). That rises with `ssr`, so the markers
 # keep their order. When only an exact fit reaches the threshold it has no finite
 # value there, and the largest number stands for it.
-# `chisq` is the engine's column and `lod` the reported one. The last two lines
+# `chisq` is the engine's column and `lod` the reported one. The last lines
 # keep `lod >= threshold` equal to `chisq >= threshold` at ties, where the two
-# calculations can round differently. Tied markers that the engine's rounding put
-# on both sides all reach the new threshold.
+# calculations can round differently. Markers tied to within 1e-12 that the
+# engine's rounding put on both sides all reach the new threshold.
 hs_gwas_lod_threshold <- function(threshold, chisq, lod, y, sigma_e2) {
   ssr <- threshold * sigma_e2
   sst <- sum((y - mean(y))^2)
@@ -429,6 +429,10 @@ hs_gwas_lod_threshold <- function(threshold, chisq, lod, y, sigma_e2) {
     .Machine$double.xmax
   }
   reached <- chisq >= threshold
+  tied <- abs(chisq - threshold) <= 1e-12 * threshold
+  if (any(reached & tied)) {
+    reached <- reached | tied
+  }
   moved <- max(moved, lod[!reached] * (1 + .Machine$double.eps))
   min(moved, lod[reached])
 }
