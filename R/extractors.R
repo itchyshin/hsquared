@@ -1354,7 +1354,9 @@ hs_label_genomic_ratio <- function(object, out) {
 #' from the REML average-information matrix on the default univariate
 #' Gaussian animal-model route. Repeatability, two-effect, and multivariate
 #' SEs use the observed information from a central finite-difference
-#' Hessian (`fd_step = 1e-4`) instead; see the information-matrix table on
+#' Hessian (`fd_step = 1e-4`) instead (for multivariate covariances the
+#' engine now scales this step by the trait standard deviation; see
+#' [covariance_standard_errors()]); see the information-matrix table on
 #' [Can I fit and report this?](https://itchyshin.github.io/hsquared/articles/current-limits.html).
 #' They are available only when an
 #' `hsquared_fit` object contains them; the default Gaussian animal-model fit
@@ -1387,6 +1389,15 @@ hs_label_genomic_ratio <- function(object, out) {
 #' 0.963 — but is not surfaced by this delta-method extractor. Additive-variance
 #' bootstrap worst-cell Ĉ 0.918 is the same DC mild-under branch as h²
 #' bootstrap.) Not coverage-calibrated, not a validated capability.
+#'
+#' For a direct-maternal fit (`target = "direct_maternal"`), these standard
+#' errors, and the interval from [heritability_interval()], come from the
+#' engine's `direct_maternal_interval()`. A newer engine version steps the
+#' direct-maternal covariance by ten times `fd_step` times the square root of the
+#' product of the direct and maternal variances, instead of a step relative to
+#' the covariance. A fit with a direct-maternal correlation very close to 1 or
+#' -1 can fail at this larger step and be reported as undefined, as at a
+#' boundary.
 #'
 #' @inheritParams variance_components
 #'
@@ -1648,6 +1659,24 @@ maternal_proportion_interval.hsquared_fit <- function(object, ...) {
 #' not the univariate average-information matrix. See the
 #' information-matrix table on
 #' [Can I fit and report this?](https://itchyshin.github.io/hsquared/articles/current-limits.html).
+#'
+#' **Treat these standard errors as rough when a trait's genetic variance is
+#' very small compared with its own residual variance.** In that case the
+#' standard error of that variance can be badly wrong (5% to 32% off in four
+#' simulated datasets), or the engine can refuse to return one. They are not
+#' accurate in general.
+#'
+#' The Julia engine, not R, computes the Hessian, and a newer engine version
+#' changed its step for covariances. Variances still use `fd_step` as a relative
+#' step. A covariance now uses ten times `fd_step` times the standard deviation
+#' of the later-listed trait of the pair, so the default step is 1e-3 times that
+#' standard deviation. Before, the step was relative to the covariance and fell
+#' to about 1e-7 when the covariance was near zero, where rounding noise in the
+#' log-likelihood is as large as the curvature. The new step agreed with the
+#' exact formula in the engine's test cases only (two traits, and three traits
+#' with small covariances). R does not set `fd_step` here, and a value above
+#' about 1e-3 would make covariance standard errors worse. An older engine
+#' version still uses the old step.
 #'
 #' Heavy caveats (engine multivariate REML validation row, `partial`): the strict per-seed
 #' recovery gate is still a non-pass (7/12 unstructured seeds in the updated

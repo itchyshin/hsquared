@@ -1,5 +1,44 @@
 # hsquared (development version)
 
+* **Help note on covariance standard errors.** Treat multivariate covariance
+  standard errors as rough when a trait's genetic variance is very small
+  compared with its own residual variance (5% to 32% off in four simulated
+  datasets, or a refusal). A newer Julia engine steps a covariance by ten times
+  `fd_step` times the standard deviation of the later-listed trait, instead of a
+  step relative to the covariance, and the same change reaches direct-maternal
+  standard errors and intervals, where a correlation very close to 1 or -1 can
+  now be reported as undefined. Only help text changes.
+
+* **Clearer message when a multivariate fit stops at its iteration limit.** The
+  non-convergence warning for a `target = "multivariate"` fit now says that, if
+  the iterations used equal the limit (2000 by default), the optimizer stopped
+  at the limit before the fit finished, and shows how to raise it: set
+  `iterations` in your existing `engine_control` list to a larger value than your
+  current limit (for example `10000L`) and keep its other entries (`target`,
+  `genetic_structure`, `rank`, `julia_project`). Replacing
+  `engine_control` with `list(iterations = 10000L)` alone would refit a different
+  model (an unstructured G instead of a factor-analytic one). In the four-trait
+  factor-analytic example this was tested on, a limit of 10000 converged after
+  5209 iterations in about 3.6 minutes, against 1.4 minutes for the 2000 that
+  stopped. Only the text changes; no fit changes.
+
+* **Bug fix: `gwas()` now refuses a fit that has another variance component.**
+  `gwas()` read only the `animal` and `residual` variances, so a repeatability
+  fit (`permanent()`), a two-effect fit (`common_env()`) or a multi-effect fit
+  with a further random effect was scanned as if that variance were absent. On
+  one simulated example (60 animals, 180 records) a repeatability fit gave
+  standard errors about one third of those from the animal-only fit, and a
+  marker with no effect scored p = 5e-8. `gwas()` now stops and says which
+  variance it would ignore and which fit to use instead, and warns that the
+  variance left out then goes into the animal variance, the residual, or both,
+  so heritability should not be read from the animal-only fit. Only the methods
+  that use the variances refuse (`"mixed"`, `"loco"`, and `"single"` with
+  `genome_wide = TRUE`, which passes the fit's residual variance to the scan);
+  plain `method = "single"` reads neither variance, so it still works on such a
+  fit and gives the same scan as the animal-only fit. Direct-maternal and
+  random-regression fits were already refused. Fits with only `animal` and
+  `residual` are unchanged.
+
 * **Bug fix: `AIC()` comparison of multivariate fits now checks the response
   matrix.** For multivariate fits the response lives in `payload$Y` and
   `payload$y` is `NULL`, so the matching-data guard compared `NULL` with `NULL`

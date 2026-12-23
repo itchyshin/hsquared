@@ -180,6 +180,22 @@ See `?variance_component_standard_errors`, `?heritability_interval`,
 `?covariance_standard_errors`. None of these intervals is nominally
 coverage-calibrated.
 
+Treat multivariate covariance standard errors as rough when a trait's genetic
+variance is very small compared with its own residual variance: the standard
+error of that variance can be badly wrong (5% to 32% off in four simulated
+datasets), or the engine can refuse to return one. The Julia engine now steps a
+covariance by ten times `fd_step` times the standard deviation of the
+later-listed trait of the pair (1e-3 times that standard deviation by default).
+It used a step relative to the covariance, which fell to about 1e-7 for a
+covariance near zero. The variances keep `fd_step`. The new step agreed with
+the exact formula in the engine's test cases only. An older engine version
+still uses the old step. See `?covariance_standard_errors`.
+
+The same engine change applies to a direct-maternal fit, whose standard errors
+and heritability interval come from the engine's `direct_maternal_interval()`.
+A fit with a direct-maternal correlation very close to 1 or -1 can fail at the
+larger step and be reported as undefined, as at a boundary.
+
 ## Testing V_A = 0 and boundary fits
 
 Additive variance sits on the edge of the parameter space (`V_A >= 0`).

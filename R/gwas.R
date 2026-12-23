@@ -40,6 +40,16 @@
 #' @param object A fitted Gaussian animal model (`hsquared_fit` from the default
 #'   pedigree path); its variance components and pedigree relationship are reused
 #'   so the scan is conditioned on the same covariance the model was fit under.
+#'   The scan uses only the `animal` and `residual` variances. A fit that also
+#'   has another variance component (a `permanent()` or `common_env()` effect, or a
+#'   second random effect) is refused by `method = "mixed"`, `"loco"` and `genome_wide = TRUE`, because
+#'   the scan would ignore that variance and report standard errors that could be
+#'   too small. Use a fit with only the animal effect; the variance you leave out
+#'   then goes into the animal variance, the residual, or both, so do not read
+#'   heritability from that fit. `method = "single"` without `genome_wide` reads
+#'   neither variance, so it works on such a fit and gives the same scan as the
+#'   animal-only fit. Direct-maternal and random-regression fits are refused by
+#'   every method.
 #' @param markers A numeric matrix of marker dosages with one row per animal in
 #'   the fit's pedigree and one column per marker. Row names are required and
 #'   must match the fit's pedigree IDs exactly; they are reordered to the fit's
@@ -147,7 +157,12 @@ gwas.hsquared_fit <- function(
       stop("`seed` must be a single integer.", call. = FALSE)
     }
   }
-  hs_validate_gwas_fit(object)
+  # `method = "single"` without `genome_wide` reads neither variance (it uses its
+  # own OLS residual variance); every other path reads the fit's variances.
+  hs_validate_gwas_fit(
+    object,
+    uses_variances = !identical(method, "single") || genome_wide
+  )
   payload <- object$payload
   if (genome_wide) {
     hs_validate_gwas_genome_wide_design(payload$X)
@@ -316,7 +331,7 @@ gwas.hsquared_fit <- function(
 # A gwas() fit must be the default univariate Gaussian pedigree animal model:
 # it reuses the fit's pedigree relationship and additive/residual variance
 # components for a relatedness-corrected scan.
-hs_validate_gwas_fit <- function(object) {
+hs_validate_gwas_fit <- function(object, uses_variances = TRUE) {
   family <- object$spec$family$family %||% "gaussian"
   if (!identical(family, "gaussian")) {
     stop(
@@ -358,6 +373,23 @@ hs_validate_gwas_fit <- function(object) {
       "`gwas()` needs a fit reporting `animal` and `residual` variance ",
       "components; multivariate, genomic, single-step, SNP-BLUP, and ",
       "second-effect fits are not supported.",
+      call. = FALSE
+    )
+  }
+  # A fit with animal and residual plus another variance would be scanned on
+  # animal and residual alone; refuse it instead of dropping the extra variance.
+  # The plain single-marker scan reads neither variance, so it is not refused.
+  ignored <- setdiff(as.character(vc$component), c("animal", "residual"))
+  if (uses_variances && length(ignored) > 0L) {
+    stop(
+      "`gwas()` uses only the `animal` and `residual` variances. This fit ",
+      "also has ",
+      paste0("`", ignored, "`", collapse = ", "),
+      ", which the scan would ignore, so its standard errors and p-values ",
+      "could be too small. Use a fit with only the animal effect instead, ",
+      "for example `y ~ animal(1 | id, pedigree = ped)`; the variance you left ",
+      "out then goes into the animal variance, the residual, or both, so do ",
+      "not read heritability from the animal-only fit.",
       call. = FALSE
     )
   }

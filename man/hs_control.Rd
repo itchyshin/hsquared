@@ -306,7 +306,9 @@ unstructured model with three or more traits has six or more genetic
 covariance parameters and can stop at that cap with \code{converged = FALSE};
 the heritability is then not an estimate and must not be reported. Retry
 with a larger cap, for example
-\code{engine_control = list(target = "multivariate", iterations = 10000)}.
+\code{engine_control = list(target = "multivariate", iterations = 10000)}; a
+factor-analytic fit must keep its other entries (\code{genetic_structure}, \code{rank}
+and \code{julia_project}) as well, or it refits a different model.
 \code{genetic_structure} accepts \code{"unstructured"}, \code{"diagonal"}, and a bounded
 \code{"factor_analytic"} opt-in. \code{"diagonal"} fixes off-diagonal genetic
 covariances at zero. FA requires exactly four complete Gaussian traits,

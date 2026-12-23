@@ -294,7 +294,9 @@
 #'   covariance parameters and can stop at that cap with `converged = FALSE`;
 #'   the heritability is then not an estimate and must not be reported. Retry
 #'   with a larger cap, for example
-#'   `engine_control = list(target = "multivariate", iterations = 10000)`.
+#'   `engine_control = list(target = "multivariate", iterations = 10000)`; a
+#'   factor-analytic fit must keep its other entries (`genetic_structure`, `rank`
+#'   and `julia_project`) as well, or it refits a different model.
 #'   `genetic_structure` accepts `"unstructured"`, `"diagonal"`, and a bounded
 #'   `"factor_analytic"` opt-in. `"diagonal"` fixes off-diagonal genetic
 #'   covariances at zero. FA requires exactly four complete Gaussian traits,
