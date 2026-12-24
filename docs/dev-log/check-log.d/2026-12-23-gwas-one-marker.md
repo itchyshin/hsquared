@@ -16,7 +16,7 @@ JuliaCall turns a character vector of length one into a plain Julia string. The 
 | `test-gwas-one-marker.R` on the fixed code, live Julia | 12 pass, 0 fail |
 | One marker against the same marker in a scan of two, `single` and `mixed` | every column that does not depend on the number of markers agrees to 1e-12 |
 
-The full R suite with live Julia passes: 6,923 checks, 0 failed, 0 errors, 8 skipped. `R CMD check` has not been run on this change yet.
+The full R suite with live Julia passes: 6,923 checks, 0 failed, 0 errors, 8 skipped. `R CMD check --as-cran` (24 December, no manual): 0 errors, 1 warning, 0 notes. The warning is that version 0.9.0 is already on CRAN; this change does not touch the version.
 
 ## Claim boundary
 
