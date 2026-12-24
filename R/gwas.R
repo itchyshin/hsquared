@@ -252,7 +252,7 @@ gwas.hsquared_fit <- function(
   JuliaCall::julia_assign("hsq_X", payload$X)
   JuliaCall::julia_assign("hsq_markers", markers_rec)
   JuliaCall::julia_assign("hsq_sigma_e2", as.numeric(sigma_e2))
-  JuliaCall::julia_assign("hsq_marker_ids", as.character(marker_ids))
+  hs_julia_assign_strings("hsq_marker_ids", marker_ids)
   if (genome_wide) {
     genome_wide_raw <- hs_gwas_genome_wide_test(n_permutations, seed)
     calibration <- hs_validate_gwas_calibration_metadata(
@@ -352,6 +352,16 @@ gwas.hsquared_fit <- function(
     raw$calibration <- calibration
   }
   hs_normalize_gwas_result(raw, method = method)
+}
+
+# JuliaCall turns a length-one character vector into a plain Julia string. The
+# engine needs a vector of names also when there is only one marker.
+hs_julia_assign_strings <- function(name, x) {
+  JuliaCall::julia_assign(name, as.character(x))
+  JuliaCall::julia_command(sprintf(
+    "%1$s = %1$s isa AbstractString ? [%1$s] : %1$s;",
+    name
+  ))
 }
 
 # The genome-wide permutation test: the exact per-dataset add-one rule
