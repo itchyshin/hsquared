@@ -234,34 +234,44 @@ maternal_effects(fit_mat)
 
 ## Genomic GREML
 
-A single genomic effect whose relationship is a user-supplied genomic
-relationship inverse `Ginv` (with id dimnames) instead of a pedigree. This
-estimates the genomic and residual variances, genomic heritability, and genomic
-breeding values (GEBVs). You can either supply a precomputed `Ginv`, or pass a
-raw marker matrix `M` (rows = individuals) as `genomic(1 | id, markers = M)` and
-let the engine build the genomic relationship and its inverse. Single-step can
+Genomic GREML uses marker relationships to estimate genomic and residual
+variances and predict genomic breeding values (GEBVs). You can supply the
+inverse `Ginv` of the genomic relationship matrix `G`, with individual IDs
+as row and column names. You can also pass a marker matrix `M` (one row per
+individual) as `genomic(1 | id, markers = M)` and let the engine build the
+genomic relationship matrix and its inverse. Single-step can
 use either a supplied `Hinv` or the experimental constructed path
 `single_step(1 | id, pedigree = ped, markers = M)` with
 `target = "single_step_construct"`. Explicit-target genomic GREML is
 **covered** at validation scale. Ordinary-call / default-route genomic
 activation remains held. Single-step stays exploratory.
 
-Do not supply `Ginv = I` when each id has one record. Then
-`Var(y) = sigma2_g * I + sigma2_e * I`, so only the sum of the two
-variances is identified, and the printed genomic h2 and GEBVs are not
-informed by the data. The same happens with an intercept and equal
-relationships between all pairs. The example below builds `G` from marker
-genotypes, so relationships differ between pairs and the two variances can be
-separated. Eight records are far too few for a useful estimate.
+With one record per individual, setting `Ginv = I` gives
+`Var(y) = (sigma2_g + sigma2_e) * I`. You can estimate only the sum of the two
+variances, so you cannot estimate genomic heritability. With a fixed intercept,
+the same problem arises if all diagonal entries are equal and all pairs have
+the same relatedness. Here, relatedness varies between pairs, which lets
+GREML separate the two variances.
 
-```{r}
-g_dat <- data.frame(id = dat$id, y = dat$weight)
+We simulate 200 markers for 80 individuals and build the VanRaden matrix
+as in [Genomic prediction](genomic-prediction.html). Centring each marker
+makes the matrix singular, so we add 0.01 to its diagonal before inversion.
+We use this same `G` to simulate the genomic effect and add independent
+residual noise.
+
+```{r genomic-greml}
 set.seed(1)
-M <- matrix(rbinom(nrow(g_dat) * 50, 2, 0.4), nrow = nrow(g_dat))
-W <- scale(M, scale = FALSE)
-G <- tcrossprod(W) / mean(rowSums(W^2)) + diag(0.05, nrow(g_dat))
-dimnames(G) <- list(g_dat$id, g_dat$id)
+n <- 80
+ids <- paste0("id", seq_len(n))
+M <- matrix(rbinom(n * 200, 2, 0.4), nrow = n)
+rownames(M) <- ids
+p <- colMeans(M) / 2
+W <- sweep(M, 2, 2 * p)
+G <- tcrossprod(W) / (2 * sum(p * (1 - p))) + diag(0.01, n)
 Ginv <- solve(G)
+
+g <- drop(crossprod(chol(G), rnorm(n)))
+g_dat <- data.frame(id = ids, y = g + rnorm(n))
 fit_g <- hsquared(
   y ~ genomic(1 | id, Ginv = Ginv),
   data = g_dat,
@@ -272,9 +282,13 @@ fit_g <- hsquared(
 )
 
 variance_components(fit_g)      # genomic, residual
-heritability(fit_g)             # genomic h2
-breeding_values(fit_g)         # GEBVs
+heritability(fit_g)             # genomic variance ratio for this G
+head(breeding_values(fit_g))    # first six GEBVs
 ```
+
+Both variance coefficients are 1 in the simulation, so the genomic variance
+ratio is `1 / (1 + 1) = 0.5` for this `G`. With 80 records, the estimate can
+still be imprecise.
 
 ## SNP-BLUP / RR-BLUP marker effects
 
