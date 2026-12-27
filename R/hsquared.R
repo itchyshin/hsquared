@@ -20,8 +20,12 @@
 #'   Opt-in experimental paths accept `poisson()` and `binomial()`; the
 #'   bounded genetic GLLVM route accepts three complete Poisson traits. See
 #'   [formula_status()].
-#' @param REML Logical; REML estimation. The default path supports REML only
-#'   (`TRUE`). `REML = FALSE` (ML) is rejected.
+#' @param REML Logical. Use restricted maximum likelihood (`TRUE`, the default)
+#'   or maximum likelihood (`FALSE`). Fitting and validation support REML only.
+#' @param method Optional alternative to `REML`. Use `"REML"` or `"ML"`
+#'   (case-insensitive). If you supply both arguments, they must agree.
+#'   Routes with supplied variance components can use the ML label without
+#'   estimating variances by ML.
 #' @param control An object created by [hs_control()].
 #' @param ... Reserved for future arguments.
 #'
@@ -35,6 +39,7 @@ hsquared <- function(
   data,
   family = stats::gaussian(),
   REML = TRUE,
+  method = NULL,
   control = hs_control(),
   ...
 ) {
@@ -44,12 +49,51 @@ hsquared <- function(
   if (missing(data)) {
     stop("`data` is required.", call. = FALSE)
   }
+  # Before method was added, position five held control. With control
+  # named, an extra unnamed argument went to ... instead.
+  extra_arg <- FALSE
+  if (!is.null(method) && !"method" %in% names(sys.call())) {
+    if (missing(control) && inherits(method, "hs_control")) {
+      control <- method
+      method <- NULL
+    } else if ("control" %in% names(sys.call()) && !is.character(method)) {
+      extra_arg <- TRUE
+    }
+  }
+  if (!is.null(method) && !extra_arg) {
+    method <- if (is.character(method) && length(method) == 1L && is.null(dim(method))) {
+      toupper(trimws(method[[1L]]))
+    } else {
+      NA_character_
+    }
+    if (!method %in% c("REML", "ML")) {
+      stop('`method` must be one of "REML" or "ML".', call. = FALSE)
+    }
+    use_reml <- identical(method, "REML")
+    if (!missing(REML)) {
+      if (!is.logical(REML) || length(REML) != 1L || is.na(REML)) {
+        stop("`REML` must be `TRUE` or `FALSE`.", call. = FALSE)
+      }
+      if (REML != use_reml) {
+        stop(
+          sprintf(
+            'Estimation conflict: `REML = %s` disagrees with `method = "%s"`.',
+            REML, method
+          ),
+          call. = FALSE
+        )
+      }
+    }
+    REML <- use_reml
+  }
   data_name <- hs_deparse_user_expr(substitute(data))
   if (!inherits(control, "hs_control")) {
     stop("`control` must be created by `hs_control()`.", call. = FALSE)
   }
   dots <- list(...)
-  force(dots)
+  if (extra_arg) {
+    dots <- c(dots, list(method))
+  }
 
   # The opt-in non-Gaussian target widens the accepted families before the
   # model spec is validated; poisson(log)/binomial(logit) fit on the latent
@@ -76,6 +120,7 @@ hsquared <- function(
       paste(labelled, collapse = ", "),
       " in `...`. Those arguments would be ignored. Engine options belong in ",
       "`control = hs_control(engine_control = list(...))`.",
+      if (extra_arg) ' For `method`, use "REML" or "ML".',
       call. = FALSE
     )
   }
