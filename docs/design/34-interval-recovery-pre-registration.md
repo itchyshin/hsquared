@@ -454,3 +454,94 @@ not as the governing rule.
 
 **Status on commit: PREDECLARATION. No `sbatch` has run against these gates. Land this doc
 first; then smoke; then launch.**
+
+## 16. Pedigree heritability comparison (hsquared #410, HSquared.jl #523)
+
+### First test and tutorial order
+
+Use one Gaussian record per animal. Animals 1 to 4 are unrelated founders.
+Animals 5 to 8 have sire 1 and dam 2, and 9 to 12 have sire 3 and dam 4.
+Use the numerator relationship matrix A without rescaling. Fit an intercept
+and a male indicator (odd IDs male, even IDs female). Keep all twelve records
+in ID order, including the founders. The response vector is fixed in
+`hs_pedigree_h2_fixture()`. Repeat with all parents unknown as a negative
+control. With A = I the records identify only the sum of the variances.
+
+1. In both tutorials start with the default fit. Compare the native Julia
+   estimate, interval, warnings and reporting restrictions with the R bridge
+   output. Keep the engine row intact. A suppressed interval stays suppressed.
+2. Profile h² = VA / (VA + VE). For H = h² A + (1 - h²) I, fit beta by GLS
+   and set total variance to r' H^-1 r / (n - rank(X)), where r is the GLS
+   residual. Compare REML log likelihood differences against a separate
+   Cholesky calculation at 0, 0.5, the optimum and 1 (absolute error <= 1e-6).
+   Evaluate both endpoints exactly. Record singular covariance, an unidentified
+   ratio and zero total variance separately.
+3. Compare the four methods below at 95%. Restrict this comparison to the
+   two-component pedigree model. Genomic ratios, repeated records, shared
+   environment and multiple traits require separate protocols.
+
+### Four methods on the same records
+
+- **Logit-delta Wald.** Use average information for VA and VE. Propagate
+  uncertainty to the logit of h² and back-transform the limits. Record an
+  unavailable interval at a boundary or with singular information.
+- **Ordinary profile.** Invert twice the drop in restricted log likelihood.
+  Use chi-square with one degree of freedom in the interior. At either
+  admissible endpoint use a half point mass at zero and half chi-square
+  with one degree of freedom (95% cutoff about 2.706). This is a one-sided
+  asymptotic reference choice for this comparison. Check endpoint membership
+  separately from the adjacent interior. Keep the existing Julia clamped
+  profile distinct from this exact-endpoint calculation.
+- **Percentile bootstrap.** Simulate from the unrestricted fitted mean and
+  covariance. Refit on [0, 1], retaining boundary estimates. Use type 7
+  empirical quantiles. Record failures and withhold the interval if any
+  refit fails.
+- **Calibrated profile.** At each candidate simulate from its own constrained
+  GLS mean and profiled covariance. Re-estimate nuisance parameters under
+  the null and refit unrestricted for every response. Count likelihood
+  ratios within 1e-8 of the observed statistic as upper-tail ties. For B
+  attempts, k exceedances including ties and f failures, bound the p-value
+  by (1 + k)/(B + 1) and (1 + k + f)/(B + 1). Reject if the upper bound
+  is at most alpha, accept if the lower bound exceeds alpha, and otherwise
+  mark the candidate unresolved. Never drop failures from the denominator.
+
+Exchange actual response matrices (animals in rows, draws in columns)
+between languages. Use one matrix for the fitted model and one per null.
+Compare column order, both log likelihoods, retry counts (zero for the
+dense reference), failures and decisions before comparing limits. Use
+common standard normal draws across candidates within a sample. Retain
+every accepted run and every unresolved run on the inversion grid, including
+singletons. Do not span a gap with a single interval.
+
+### Timing and coverage before any recommendation
+
+First measure fresh process startup, package loading, Julia compilation and
+the first fit separately from 100 warm refits on identical responses. Record
+versions, machine, threads, elapsed time, median and 90th percentile warm
+cost by interface, including matrix transfer. Use a small pilot to price
+the full grid before committing cluster time. Freeze the run manifest,
+seeds, grid refinements and resource request before coverage runs (§12).
+
+Use independent samples for balanced and unbalanced pedigrees. Start with
+20 unrelated parental pairs, each with four offspring or alternating two
+and six offspring, respectively. Record parents too. Balance sex within
+families, fix the intercept at 10 and the male effect at 1, and set total
+variance to 1. For each design and truth in {0, .02, .25, .5, .75, .98, 1},
+use 2,000 independent response samples, pairing the four methods within
+sample. Include endpoints only when admissible. Use 999 draws per bootstrap
+and a grid from 0 to 1 by .01 including the truth. Check discretisation on
+the first 100 samples at half spacing with the same draws. Report grid
+resolution with results. Estimate length as the sum of component spans and
+report unresolved spans separately. Count a singleton as zero length.
+
+Within each cell report attempted, available, failed and unresolved counts.
+Availability is the fraction with a complete set decision. Divide available
+sets containing truth by all attempts for unconditional success and by
+available sets for conditional coverage. Give bounds treating unresolved
+membership both ways. Report mean total length for available sets. Compare
+methods by within-sample differences, restricting conditional comparisons
+to jointly available pairs and giving that denominator. Report Monte Carlo
+standard errors for proportions as sqrt(p(1-p)/denominator) and for paired
+differences or lengths as the sample SD divided by the square root of the
+sample count. Keep boundary cells separate (§8). These are proposed runs.
+No default, reporting rule or coverage claim changes here.
