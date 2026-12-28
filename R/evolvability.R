@@ -2,7 +2,7 @@
 #'
 #' `r lifecycle::badge("experimental")`
 #'
-#' These extractors summarise the genetic variance-covariance matrix `G` of an
+#' These extractors summarise the genetic variance-covariance matrix `G` of a
 #' multivariate `hsquared_fit` (a `cbind()` response; dense and
 #' validation-scale, capped by `max_dense_cells`) through its
 #' **rotation-invariant** geometry, following Hansen & Houle (2008). They are
@@ -28,7 +28,13 @@
 #'   when all other directions are held under stabilising selection (requires a
 #'   positive-definite `G`).
 #' - `autonomy(fit, direction)` is `conditional_evolvability / evolvability`
-#'   in `[0, 1]` (requires a positive-definite `G`).
+#'   in `(0, 1]` (requires a positive-definite `G`).
+#'
+#' The checks on `G` account for differences in trait units. A trait with
+#' zero variance must have zero covariance with every other trait. The two
+#' metrics that use the inverse of `G` also require the ratio of largest to
+#' smallest eigenvalue to be at most `1 / sqrt(.Machine$double.eps)`, as in
+#' HSquared.jl. Above this limit, rounding errors can dominate the result.
 #'
 #' These are computed in R from the fitted `genetic_covariance(fit)` and match
 #' the engine's `evolvability.jl` definitions (verified by a skip-guarded live
@@ -37,8 +43,9 @@
 #' multivariate fit itself and report no standard errors.
 #'
 #' @param object An `hsquared_fit` from the multivariate model.
-#' @param direction A numeric vector of selection gradients, one per trait. It
-#'   is normalised to unit length internally; only its direction matters.
+#' @param direction A numeric vector of selection gradients, one per trait.
+#'   It is normalised to unit length unless `normalize = FALSE` in
+#'   `variance_along_gradient()`.
 #' @param ... Unused.
 #'
 #' @return A scalar for the directional metrics; a list for `eigen_G()`
@@ -50,9 +57,9 @@
 #' @name g_matrix_geometry
 NULL
 
-# Extract and validate the genetic covariance G of a multivariate fit. Mirrors
-# the engine's symmetric-PSD (or PD) check before computing geometry.
-hs_fit_genetic_G <- function(object, require_pd = FALSE) {
+# Mirror HSquared.jl's _check_symmetric_psd_G, including the check on the
+# correlation scale when the traits have very different variances.
+hs_fit_genetic_G <- function(object) {
   if (!inherits(object, "hsquared_fit")) {
     stop("`object` must be an `hsquared_fit` object.", call. = FALSE)
   }
@@ -70,31 +77,110 @@ hs_fit_genetic_G <- function(object, require_pd = FALSE) {
   if (nrow(G) != ncol(G)) {
     stop("The genetic covariance matrix must be square.", call. = FALSE)
   }
+  if (!nrow(G)) {
+    stop("The genetic covariance matrix must be nonempty.", call. = FALSE)
+  }
   if (any(!is.finite(G))) {
     stop("The genetic covariance matrix must be finite.", call. = FALSE)
   }
-  gscale <- max(1, max(abs(G)))
-  if (!isTRUE(all.equal(G, t(G), tolerance = 1e-8 * gscale))) {
+  if (!identical(rownames(G), colnames(G))) {
+    stop(
+      "Genetic covariance rows and columns must match in trait order.",
+      call. = FALSE
+    )
+  }
+  scale <- max(abs(G))
+  if (scale == 0) {
+    return(G)
+  }
+  tol <- 1e-12
+  scaled <- G / scale
+  if (norm(scaled - t(scaled), "F") > tol * norm(scaled, "F")) {
     stop("The genetic covariance matrix must be symmetric.", call. = FALSE)
   }
-  G <- (G + t(G)) / 2
-  ev <- eigen(G, symmetric = TRUE, only.values = TRUE)$values
-  escale <- max(1, max(abs(ev)))
-  if (min(ev) < -1e-8 * escale) {
+  # Julia's Symmetric(G) uses the upper triangle. Keep the original rows
+  # for the zero-variance check even if the asymmetry is within tolerance.
+  S <- G
+  S[lower.tri(G)] <- t(G)[lower.tri(G)]
+  ev <- eigen(S, symmetric = TRUE, only.values = TRUE)$values
+  if (any(!is.finite(ev))) {
+    stop("Genetic covariance eigenvalues must be finite.", call. = FALSE)
+  }
+  d <- diag(G)
+  if (min(ev) < -tol * scale || min(d) < -tol * scale) {
     stop(
       "The genetic covariance matrix must be positive semidefinite.",
       call. = FALSE
     )
   }
-  if (require_pd && min(ev) <= 1e-10 * escale) {
+  for (i in which(d <= 0)) {
+    if (any(G[i, -i] != 0)) {
+      stop(
+        "A trait with nonpositive variance must have zero covariance.",
+        call. = FALSE
+      )
+    }
+  }
+  positive <- d > 0
+  if (sum(positive) > 1L) {
+    # Divide by each SD separately to avoid forming a product of variances.
+    s <- sqrt(d[positive])
+    R <- t(G[positive, positive, drop = FALSE] / s) / s
+    if (
+      any(!is.finite(R)) ||
+        min(eigen(R, symmetric = TRUE, only.values = TRUE)$values) < -tol
+    ) {
+      stop(
+        "The genetic covariance matrix must be positive semidefinite ",
+        "after trait scaling.",
+        call. = FALSE
+      )
+    }
+  }
+  S
+}
+
+hs_g_inverse_metric <- function(object, direction, metric) {
+  G <- hs_fit_genetic_G(object)
+  scale <- max(abs(G))
+  scaled <- if (scale > 0) G / scale else G
+  factor <- tryCatch(chol(scaled), error = function(e) NULL)
+  if (is.null(factor)) {
     stop(
-      "This metric requires a positive-definite genetic covariance matrix (it ",
-      "inverts G); a singular / reduced-rank G has no conditional evolvability ",
-      "or autonomy.",
+      "This metric requires a positive-definite genetic covariance matrix. ",
+      "A singular G has no conditional evolvability or autonomy.",
       call. = FALSE
     )
   }
-  G
+  ev <- eigen(scaled, symmetric = TRUE, only.values = TRUE)$values
+  if (min(ev) <= 0 || max(ev) / min(ev) > 1 / sqrt(.Machine$double.eps)) {
+    stop(
+      "The genetic covariance matrix is too ill-conditioned for ",
+      "conditional evolvability or autonomy.",
+      call. = FALSE
+    )
+  }
+  b <- hs_normalize_direction(direction, nrow(G))
+  # For scaled = U' U, b' scaled^-1 b = ||U'^-1 b||^2. Keep the ratio
+  # for autonomy entirely on this scale so the units cancel exactly.
+  quadratic <- sum(backsolve(factor, b, transpose = TRUE)^2)
+  value <- if (metric == "autonomy") {
+    (1 / quadratic) / as.numeric(crossprod(b, scaled %*% b))
+  } else {
+    scale / quadratic
+  }
+  if (!is.finite(value) || value <= 0) {
+    stop(metric, " is outside the positive finite range.", call. = FALSE)
+  }
+  if (metric == "autonomy") min(1, value) else value
+}
+
+hs_g_variance <- function(G, b) {
+  value <- as.numeric(crossprod(b, G %*% b))
+  if (!is.finite(value)) {
+    stop("Genetic variance is outside the finite range.", call. = FALSE)
+  }
+  max(0, value)
 }
 
 hs_normalize_direction <- function(direction, t) {
@@ -124,6 +210,8 @@ hs_g_eigen <- function(G) {
   e <- eigen(G, symmetric = TRUE)
   ord <- order(e$values, decreasing = TRUE)
   values <- e$values[ord]
+  # Clamp roundoff only. This helper is also used for reaction norms.
+  values[values < 0 & values >= -1e-12 * max(abs(G))] <- 0
   vectors <- e$vectors[, ord, drop = FALSE]
   for (j in seq_len(ncol(vectors))) {
     k <- which.max(abs(vectors[, j]))
@@ -149,7 +237,7 @@ evolvability.default <- function(object, direction, ...) {
 evolvability.hsquared_fit <- function(object, direction, ...) {
   G <- hs_fit_genetic_G(object)
   b <- hs_normalize_direction(direction, nrow(G))
-  max(0, as.numeric(crossprod(b, G %*% b)))
+  hs_g_variance(G, b)
 }
 
 #' @rdname g_matrix_geometry
@@ -167,7 +255,11 @@ respondability.default <- function(object, direction, ...) {
 respondability.hsquared_fit <- function(object, direction, ...) {
   G <- hs_fit_genetic_G(object)
   b <- hs_normalize_direction(direction, nrow(G))
-  sqrt(sum((G %*% b)^2))
+  value <- norm(G %*% b, "F")
+  if (!is.finite(value)) {
+    stop("Respondability is outside the finite range.", call. = FALSE)
+  }
+  value
 }
 
 #' @rdname g_matrix_geometry
@@ -186,9 +278,7 @@ conditional_evolvability.default <- function(object, direction, ...) {
 
 #' @export
 conditional_evolvability.hsquared_fit <- function(object, direction, ...) {
-  G <- hs_fit_genetic_G(object, require_pd = TRUE)
-  b <- hs_normalize_direction(direction, nrow(G))
-  1 / as.numeric(crossprod(b, solve(G, b)))
+  hs_g_inverse_metric(object, direction, "conditional evolvability")
 }
 
 #' @rdname g_matrix_geometry
@@ -204,11 +294,7 @@ autonomy.default <- function(object, direction, ...) {
 
 #' @export
 autonomy.hsquared_fit <- function(object, direction, ...) {
-  G <- hs_fit_genetic_G(object, require_pd = TRUE)
-  b <- hs_normalize_direction(direction, nrow(G))
-  e <- as.numeric(crossprod(b, G %*% b))
-  cond <- 1 / as.numeric(crossprod(b, solve(G, b)))
-  cond / e
+  hs_g_inverse_metric(object, direction, "autonomy")
 }
 
 #' @rdname g_matrix_geometry
@@ -228,7 +314,7 @@ mean_evolvability.default <- function(object, ...) {
 #' @export
 mean_evolvability.hsquared_fit <- function(object, ...) {
   G <- hs_fit_genetic_G(object)
-  sum(diag(G)) / nrow(G)
+  sum(diag(G) / nrow(G))
 }
 
 #' @rdname g_matrix_geometry
@@ -280,6 +366,9 @@ variance_along_gradient.hsquared_fit <- function(
 ) {
   G <- hs_fit_genetic_G(object)
   t <- nrow(G)
+  if (!isTRUE(normalize) && !isFALSE(normalize)) {
+    stop("`normalize` must be TRUE or FALSE.", call. = FALSE)
+  }
   if (isTRUE(normalize)) {
     b <- hs_normalize_direction(direction, t)
   } else {
@@ -298,5 +387,5 @@ variance_along_gradient.hsquared_fit <- function(
     }
     b <- direction
   }
-  max(0, as.numeric(crossprod(b, G %*% b)))
+  hs_g_variance(G, b)
 }
