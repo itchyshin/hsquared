@@ -21,11 +21,16 @@
 #'   `"float32"`.
 #' @param save Planned fitted-object storage mode. One of `"minimal"`,
 #'   `"full"`, or `"tiny"`.
-#' @param engine_control A named list for engine-specific controls. The current
+#' @param engine_control A named list for engine-specific controls. Give each
+#'   control once. Names in `initial` and `variance_components` must also be
+#'   unique, except that `multi_effect` reads starts by position. For
+#'   supplied variances, give one numeric value per component,
+#'   in either order. Use `sigma_e2` with `sigma_a2` for Henderson and
+#'   metafounder fits, or with `sigma_g2` for SNP-BLUP. The current
 #'   experimental Julia bridge recognizes `julia_project`, `initial`,
 #'   `iterations`, `em_warmup`, `target`, `variance_components`, `marginal`,
 #'   `max_dense_cells`, `scale_method`, `genetic_structure`, `rank`,
-#'   `experimental_gllvm`, and `skip_pev_reliability`.
+#'   `experimental_gllvm`, `restart_check`, and `skip_pev_reliability`.
 #'   `julia_project` is honoured by every `target`; supplying a key a given
 #'   `target` does not honour errors (hsquared#212) rather than being
 #'   silently ignored. Per-target honoured keys (besides `julia_project`):
@@ -420,13 +425,7 @@ hs_control <- function(
   if (!is.list(engine_control)) {
     stop("`engine_control` must be a list.", call. = FALSE)
   }
-  if (length(engine_control) > 0L) {
-    names_ok <- !is.null(names(engine_control)) &&
-      all(nzchar(names(engine_control)))
-    if (!names_ok) {
-      stop("`engine_control` must be a named list.", call. = FALSE)
-    }
-  }
+  hs_check_control_names(engine_control, "engine_control")
   if ("max_dense_cells" %in% names(engine_control)) {
     hs_validate_max_dense_cells(engine_control[["max_dense_cells"]])
   }
@@ -446,6 +445,28 @@ hs_control <- function(
     )
   }
 
+  # With no explicit target the formula can still select a multivariate
+  # model. Leave target-specific validation to dispatch in that case.
+  target <- engine_control[["target"]]
+  initial <- engine_control[["initial"]]
+  if (!is.null(names(initial)) && !isTRUE(target == "multi_effect")) {
+    hs_check_control_names(initial, "engine_control$initial")
+    pair_targets <- c(
+      "fit_animal_model", "ai_reml", "sparse_reml", "genomic", "single_step",
+      "single_step_construct", "metafounder_single_step", "relmat", "precision"
+    )
+    if (isTRUE(target %in% pair_targets)) {
+      hs_check_variance_pair(initial, "engine_control$initial", "sigma_a2")
+    }
+  }
+  supplied <- engine_control[["variance_components"]]
+  supplied_targets <- c("henderson_mme", "metafounder", "snp_blup")
+  if (!is.null(supplied) && isTRUE(target %in% supplied_targets)) {
+    hs_check_control_names(supplied, "engine_control$variance_components")
+    genetic <- if (target == "snp_blup") "sigma_g2" else "sigma_a2"
+    hs_check_variance_pair(supplied, "engine_control$variance_components", genetic)
+  }
+
   structure(
     list(
       engine = engine,
@@ -458,6 +479,51 @@ hs_control <- function(
     ),
     class = "hs_control"
   )
+}
+
+# Check names before any [[ lookup can silently pick the first occurrence.
+hs_check_control_names <- function(x, field) {
+  if (!length(x)) {
+    return(invisible(NULL))
+  }
+  keys <- names(x)
+  if (is.null(keys) || anyNA(keys) || any(!nzchar(trimws(keys)))) {
+    if (field == "engine_control") {
+      stop("`engine_control` must be a named list.", call. = FALSE)
+    }
+    stop("`", field, "` needs a name for each component.", call. = FALSE)
+  }
+  duplicate <- anyDuplicated(keys)
+  if (duplicate) {
+    stop(
+      "`", field, "` contains duplicate `", keys[[duplicate]],
+      "`. Supply each name once.",
+      call. = FALSE
+    )
+  }
+}
+
+# Target validators check missing fields and bounds at dispatch. Reject
+# information that selecting two fields and coercing to double would lose.
+hs_check_variance_pair <- function(x, field, genetic) {
+  extra <- setdiff(names(x), c(genetic, "sigma_e2"))
+  if (length(extra)) {
+    stop(
+      "`", field, "` contains unexpected `", extra[[1L]],
+      "`. Supply only `", genetic, "` and `sigma_e2`.",
+      call. = FALSE
+    )
+  }
+  for (key in names(x)) {
+    value <- x[[key]]
+    if (!is.numeric(value) || length(value) != 1L || !is.null(dim(value))) {
+      stop(
+        "`", field, "$", key,
+        "` must be a single numeric value.",
+        call. = FALSE
+      )
+    }
+  }
 }
 
 hs_known_engine_control_names <- function() {

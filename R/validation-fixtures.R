@@ -777,45 +777,13 @@ hs_solve_henderson_mme_reference <- function(
   if (!is.numeric(y)) {
     stop("`y` must be numeric.", call. = FALSE)
   }
-  if (!is.matrix(X)) {
-    X <- as.matrix(X)
-  }
-  if (!inherits(Z, "Matrix")) {
-    Z <- Matrix::Matrix(Z, sparse = TRUE)
-  }
-  if (!is.matrix(Ainv)) {
-    Ainv <- as.matrix(Ainv)
-  }
-  if (!is.numeric(sigma_a2) || length(sigma_a2) != 1L || sigma_a2 <= 0) {
-    stop("`sigma_a2` must be a positive number.", call. = FALSE)
-  }
-  if (!is.numeric(sigma_e2) || length(sigma_e2) != 1L || sigma_e2 <= 0) {
-    stop("`sigma_e2` must be a positive number.", call. = FALSE)
-  }
-
-  residual_precision <- 1 / sigma_e2
-  relationship_precision <- 1 / sigma_a2
-  X <- Matrix::Matrix(X, sparse = TRUE)
-  Ainv <- Matrix::Matrix(Ainv, sparse = TRUE)
-  lhs <- rbind(
-    cbind(
-      residual_precision * Matrix::crossprod(X),
-      residual_precision * Matrix::crossprod(X, Z)
-    ),
-    cbind(
-      residual_precision * Matrix::crossprod(Z, X),
-      residual_precision * Matrix::crossprod(Z) + relationship_precision * Ainv
-    )
-  )
-  rhs <- c(
-    as.numeric(residual_precision * Matrix::crossprod(X, y)),
-    as.numeric(residual_precision * Matrix::crossprod(Z, y))
-  )
-  solution <- as.numeric(solve(as.matrix(lhs), rhs))
-  nfixed <- ncol(X)
-  fixed <- solution[seq_len(nfixed)]
+  X <- as.matrix(X)
+  Z <- as.matrix(Z)
+  fit <- hs_henderson_system_reference(X, Z, Ainv, sigma_a2, sigma_e2, y)
+  fixed <- fit$solution[seq_len(ncol(X))]
   names(fixed) <- colnames(X)
-  animal <- solution[-seq_len(nfixed)]
+  animal <- fit$solution[ncol(X) + seq_len(ncol(Z))]
+  unit <- max(sigma_a2, sigma_e2)
 
   list(
     fixed_effects = fixed,
@@ -825,29 +793,19 @@ hs_solve_henderson_mme_reference <- function(
       stringsAsFactors = FALSE
     ),
     fitted = data.frame(
-      .fitted = as.numeric(as.matrix(X) %*% fixed + as.matrix(Z) %*% animal)
+      .fitted = as.numeric(X %*% fixed + Z %*% animal)
     ),
     prediction_error_variance = data.frame(
       id = ids,
-      value = unname(
-        hs_henderson_pev_reference(X, Z, Ainv, sigma_a2, sigma_e2)
-      ),
+      value = unname(fit$pev),
       stringsAsFactors = FALSE
     ),
     reliability = data.frame(
       id = ids,
-      value = unname(
-        hs_henderson_reliability_reference(
-          X,
-          Z,
-          Ainv,
-          sigma_a2,
-          sigma_e2
-        )
-      ),
+      value = unname(fit$reliability),
       stringsAsFactors = FALSE
     ),
-    heritability = sigma_a2 / (sigma_a2 + sigma_e2)
+    heritability = (sigma_a2 / unit) / (sigma_a2 / unit + sigma_e2 / unit)
   )
 }
 
@@ -962,16 +920,74 @@ hs_solve_multivariate_henderson_mme_reference <- function(
   )
 }
 
-hs_henderson_pev_reference <- function(X, Z, Ainv, sigma_a2, sigma_e2) {
-  inverse <- hs_henderson_mme_inverse_reference(
-    X,
-    Z,
-    Ainv,
-    sigma_a2,
-    sigma_e2
+# A column's units should not determine its numerical rank. Scale before
+# forming any products, then put coefficients back on their original scale.
+hs_reference_qr <- function(X, y) {
+  scale <- apply(abs(X), 2L, max)
+  if (any(!is.finite(scale) | scale == 0)) {
+    stop("The reference design has a zero or non-finite column.", call. = FALSE)
+  }
+  q <- qr(sweep(X, 2L, scale, "/"), tol = max(dim(X)) * .Machine$double.eps)
+  if (q$rank < ncol(X)) {
+    stop("The reference design is rank deficient.", call. = FALSE)
+  }
+  list(
+    qr = q,
+    scale = scale,
+    beta = if (!is.null(y)) as.numeric(qr.coef(q, y) / scale)
   )
-  nfixed <- ncol(as.matrix(X))
-  diag(inverse[-seq_len(nfixed), -seq_len(nfixed), drop = FALSE])
+}
+
+hs_reference_ainv_chol <- function(Ainv) {
+  Ainv <- as.matrix(Ainv)
+  # chol() reads only the upper triangle.
+  if (!isSymmetric(Ainv, check.attributes = FALSE)) {
+    stop("`Ainv` must be symmetric.", call. = FALSE)
+  }
+  chol(Ainv)
+}
+
+# Tiny validation cases only. The cross-product of this augmented design
+# is Henderson's precision-scaled coefficient matrix. Its QR factor gives
+# both the solution and the prediction error variances in a single solve.
+hs_henderson_system_reference <- function(
+  X, Z, Ainv, sigma_a2, sigma_e2, y = NULL
+) {
+  if (!is.numeric(sigma_a2) || length(sigma_a2) != 1L ||
+      !is.finite(sigma_a2) || sigma_a2 <= 0) {
+    stop("`sigma_a2` must be a positive number.", call. = FALSE)
+  }
+  if (!is.numeric(sigma_e2) || length(sigma_e2) != 1L ||
+      !is.finite(sigma_e2) || sigma_e2 <= 0) {
+    stop("`sigma_e2` must be a positive number.", call. = FALSE)
+  }
+  X <- as.matrix(X)
+  Z <- as.matrix(Z)
+  U <- hs_reference_ainv_chol(Ainv)
+  design <- rbind(
+    cbind(X, Z) / sqrt(sigma_e2),
+    cbind(matrix(0, ncol(Z), ncol(X)), U / sqrt(sigma_a2))
+  )
+  rhs <- if (!is.null(y)) c(y / sqrt(sigma_e2), numeric(ncol(Z)))
+  fit <- hs_reference_qr(design, rhs)
+  # A full-rank LINPACK QR keeps the original column order. Only unscale
+  # the animal diagonal here: a tiny fixed column can have infinite variance.
+  inv <- chol2inv(qr.R(fit$qr))
+  dimnames(inv) <- list(colnames(design), colnames(design))
+  animals <- ncol(X) + seq_len(ncol(Z))
+  scale <- fit$scale[animals]
+  pev <- diag(inv)[animals] / scale / scale
+  list(
+    solution = fit$beta,
+    pev = pev,
+    reliability = 1 - pev / sigma_a2 / diag(chol2inv(U)),
+    inverse = inv,
+    scale = fit$scale
+  )
+}
+
+hs_henderson_pev_reference <- function(X, Z, Ainv, sigma_a2, sigma_e2) {
+  hs_henderson_system_reference(X, Z, Ainv, sigma_a2, sigma_e2)$pev
 }
 
 hs_henderson_reliability_reference <- function(
@@ -981,9 +997,7 @@ hs_henderson_reliability_reference <- function(
   sigma_a2,
   sigma_e2
 ) {
-  pev <- hs_henderson_pev_reference(X, Z, Ainv, sigma_a2, sigma_e2)
-  relationship <- solve(as.matrix(Ainv))
-  1 - pev / (sigma_a2 * diag(relationship))
+  hs_henderson_system_reference(X, Z, Ainv, sigma_a2, sigma_e2)$reliability
 }
 
 hs_henderson_mme_inverse_reference <- function(
@@ -993,22 +1007,8 @@ hs_henderson_mme_inverse_reference <- function(
   sigma_a2,
   sigma_e2
 ) {
-  residual_precision <- 1 / sigma_e2
-  relationship_precision <- 1 / sigma_a2
-  X <- Matrix::Matrix(X, sparse = TRUE)
-  Z <- Matrix::Matrix(Z, sparse = TRUE)
-  Ainv <- Matrix::Matrix(Ainv, sparse = TRUE)
-  lhs <- rbind(
-    cbind(
-      residual_precision * Matrix::crossprod(X),
-      residual_precision * Matrix::crossprod(X, Z)
-    ),
-    cbind(
-      residual_precision * Matrix::crossprod(Z, X),
-      residual_precision * Matrix::crossprod(Z) + relationship_precision * Ainv
-    )
-  )
-  solve(as.matrix(lhs))
+  fit <- hs_henderson_system_reference(X, Z, Ainv, sigma_a2, sigma_e2)
+  sweep(sweep(fit$inverse, 1L, fit$scale, "/"), 2L, fit$scale, "/")
 }
 
 hs_gaussian_loglik_reference <- function(
@@ -1024,8 +1024,6 @@ hs_gaussian_loglik_reference <- function(
   y <- as.numeric(y)
   X <- as.matrix(X)
   Z <- as.matrix(Z)
-  A <- solve(as.matrix(Ainv))
-  V <- sigma_a2 * Z %*% A %*% t(Z) + sigma_e2 * diag(length(y))
   n <- length(y)
   p <- ncol(X)
 
@@ -1037,26 +1035,27 @@ hs_gaussian_loglik_reference <- function(
   # makes Nelder-Mead retreat from the bad region. Well-conditioned inputs are
   # unaffected and reproduce the exact previous values.
   evaluate <- function() {
+    A <- chol2inv(hs_reference_ainv_chol(Ainv))
+    V <- sigma_a2 * Z %*% A %*% t(Z) + sigma_e2 * diag(n)
     cholV <- chol(V)
-    Vinv_y <- backsolve(cholV, forwardsolve(t(cholV), y))
-    Vinv_X <- backsolve(cholV, forwardsolve(t(cholV), X))
-    XtVinvX <- crossprod(X, Vinv_X)
-    beta <- solve(XtVinvX, crossprod(X, Vinv_y))
-    residual <- y - X %*% beta
-    quad <- drop(crossprod(
-      residual,
-      backsolve(
-        cholV,
-        forwardsolve(t(cholV), residual)
-      )
-    ))
+    wy <- forwardsolve(t(cholV), y)
+    if (p) {
+      fit <- hs_reference_qr(forwardsolve(t(cholV), X), wy)
+      beta <- fit$beta
+      quad <- sum(qr.resid(fit$qr, wy)^2)
+      # det(X' V^-1 X) = prod(diag(R)^2) * prod(scale^2).
+      logdetXtVinvX <- 2 * sum(log(abs(diag(qr.R(fit$qr)))) + log(fit$scale))
+    } else {
+      # The empty fixed-effects block contributes determinant one.
+      beta <- numeric()
+      quad <- sum(wy^2)
+      logdetXtVinvX <- 0
+    }
     logdetV <- 2 * sum(log(diag(cholV)))
 
     if (identical(method, "ML")) {
       loglik <- -0.5 * (n * log(2 * pi) + logdetV + quad)
     } else {
-      cholXtVinvX <- chol(XtVinvX)
-      logdetXtVinvX <- 2 * sum(log(diag(cholXtVinvX)))
       loglik <- -0.5 * ((n - p) * log(2 * pi) + logdetV + logdetXtVinvX + quad)
     }
 
