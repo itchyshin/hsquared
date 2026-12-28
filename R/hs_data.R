@@ -28,7 +28,10 @@
 #' @param environment_id Optional column name used to match `environment` rows
 #'   to phenotype records. When supplied, the column must exist in both
 #'   `phenotypes` and `environment`.
-#' @param id Name of the individual ID column in `phenotypes`.
+#' @param id Name of the individual ID column in `phenotypes`. Numeric IDs
+#'   use decimal notation when matched to pedigree IDs and matrix row names.
+#'   For example, numeric `100000` matches `"100000"`. Use character IDs or
+#'   factor labels to keep literal names such as `"1e+05"` or `"0100000"`.
 #'
 #' @return An `hs_data` object.
 #'
@@ -698,19 +701,30 @@ hs_optional_summary_value <- function(x) {
 }
 
 hs_as_id_character <- function(x) {
-  if (is.numeric(x)) {
-    ids <- vapply(
-      x,
-      format,
-      character(1L),
-      scientific = FALSE,
-      trim = TRUE,
-      USE.NAMES = FALSE
-    )
-    ids[is.na(x)] <- NA_character_
-    return(ids)
+  if (!is.numeric(x) || is.integer(x)) {
+    return(as.character(x))
   }
-  as.character(x)
+  # Numeric IDs are keys. Print settings must not choose a different animal.
+  decimal <- function(value, digits = 15L) {
+    format(value, digits = digits, scientific = FALSE, trim = TRUE,
+           decimal.mark = ".")
+  }
+  if (!is.object(x) && all(is.na(x) | x == trunc(x))) {
+    # Whole numbers, including the zero parent sentinel, need only one pass.
+    ids <- unname(decimal(x))
+  } else {
+    # Format each ID independently so a fractional neighbour cannot add
+    # trailing zeros. Use extra digits only when needed to round-trip a key.
+    ids <- vapply(x, function(value) {
+      key <- decimal(value)
+      if (is.finite(value) && as.numeric(key) != value) {
+        key <- decimal(value, digits = 17L)
+      }
+      key
+    }, character(1L), USE.NAMES = FALSE)
+  }
+  ids[is.na(x)] <- NA_character_
+  ids
 }
 
 hs_checked_ids <- function(x, label) {
@@ -998,7 +1012,7 @@ hs_validate_environment <- function(environment, phenotypes, environment_id) {
 }
 
 hs_checked_component_keys <- function(x, label, key) {
-  values <- as.character(x)
+  values <- hs_as_id_character(x)
   if (any(is.na(values) | values == "")) {
     stop(
       label,

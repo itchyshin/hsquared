@@ -25,3 +25,21 @@ hs_require_suggests <- function(pkg, gate = NULL) {
     call. = FALSE
   )
 }
+
+# Both comparator fixtures use the same pedigree covariance. The classic
+# mmes API takes A directly. The control-based Henderson solver takes its
+# labelled inverse, including animals without records.
+hs_sommer_pedigree <- function(A, iterations, Ainv = solve(A)) {
+  if ("nIters" %in% names(formals(sommer::mmes))) {
+    return(list(
+      Gu = A,
+      args = list(nIters = iterations, verbose = FALSE, dateWarning = FALSE)
+    ))
+  }
+  control <- sommer::mmes_control(
+    formulation = "henderson",
+    convergence = list(maxIters = iterations),
+    diagnostics = list(verbose = FALSE, dateWarning = FALSE)
+  )
+  list(Gu = structure(Ainv, inverse = TRUE), args = list(control = control))
+}

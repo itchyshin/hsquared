@@ -948,7 +948,7 @@ hs_parse_metafounder_call <- function(call, data, env, model_data) {
     term = hs_deparse(call),
     design = "intercept",
     group = group,
-    values = as.character(data[[group]]),
+    values = hs_as_id_character(data[[group]]),
     relationship = "metafounder",
     covariance = "scalar",
     pedigree_source = pedigree_input$source,
@@ -1590,7 +1590,7 @@ hs_parse_relinv_primary_call <- function(call, data, env, model_data = NULL) {
   }
   arg_used <- supplied[[1L]]
 
-  observed_ids <- as.character(data[[group]])
+  observed_ids <- hs_as_id_character(data[[group]])
 
   if (identical(arg_used, "markers")) {
     markers <- hs_eval_genomic_ginv(
@@ -1677,7 +1677,7 @@ hs_single_step_bundle_markers <- function(genotypes, id) {
   }
   if (is.data.frame(genotypes)) {
     if (!is.null(id) && id %in% names(genotypes)) {
-      ids <- as.character(genotypes[[id]])
+      ids <- hs_as_id_character(genotypes[[id]])
       mat <- as.matrix(genotypes[setdiff(names(genotypes), id)])
       rownames(mat) <- ids
       return(mat)
@@ -1792,7 +1792,7 @@ hs_parse_single_step_construct <- function(
   }
   markers <- hs_validate_genomic_markers(markers)
 
-  observed_ids <- as.character(data[[group]])
+  observed_ids <- hs_as_id_character(data[[group]])
   pedigree <- hs_validate_pedigree(ped_df, observed_ids, group)
   ped_ids <- pedigree$ids
   geno_ids <- rownames(markers)
@@ -1944,7 +1944,7 @@ hs_validate_metafounder_group <- function(
         call. = FALSE
       )
     }
-    ids <- as.character(group_of[[id_col[[1L]]]])
+    ids <- hs_as_id_character(group_of[[id_col[[1L]]]])
     values <- group_of[[group_col[[1L]]]]
     names(values) <- ids
     group_of <- values
@@ -1957,7 +1957,7 @@ hs_validate_metafounder_group <- function(
       call. = FALSE
     )
   }
-  values <- as.character(group_of)
+  values <- hs_as_id_character(group_of)
   names_in <- names(group_of)
   if (is.null(names_in) || anyNA(names_in) || any(!nzchar(names_in))) {
     stop(
@@ -2386,7 +2386,7 @@ hs_parse_supplied_relmat_call <- function(call, data, env) {
   }
   relinv_ids <- rownames(supplied_matrix)
 
-  observed_ids <- as.character(data[[group]])
+  observed_ids <- hs_as_id_character(data[[group]])
   unknown <- setdiff(unique(observed_ids), relinv_ids)
   if (length(unknown) > 0L) {
     shown <- unknown[seq_len(min(5L, length(unknown)))]
@@ -2671,7 +2671,7 @@ hs_iid_group_values <- function(data, group, term_label) {
       call. = FALSE
     )
   }
-  values <- as.character(raw)
+  values <- hs_as_id_character(raw)
   list(values = values, levels = unique(values))
 }
 
@@ -2837,7 +2837,7 @@ hs_parse_maternal_genetic_call <- function(call, data, animal_spec) {
     )
   }
 
-  dam_values <- as.character(data[[group]])
+  dam_values <- hs_as_id_character(data[[group]])
   ped_ids <- animal_spec$pedigree$ids
   unknown <- setdiff(unique(dam_values), ped_ids)
   if (length(unknown) > 0L) {
@@ -2937,7 +2937,7 @@ hs_parse_permanent_call <- function(call, data, animal_spec) {
     term = hs_deparse(call),
     design = "intercept",
     group = group,
-    values = as.character(data[[group]]),
+    values = animal_spec$values,
     relationship = "identity",
     covariance = "scalar"
   )
