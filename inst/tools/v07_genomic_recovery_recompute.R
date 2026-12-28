@@ -68,12 +68,24 @@ v07_summary_columns <- c(
   "failure_classes"
 )
 
-v07_expected_cells <- as.vector(outer(
-  c("n120_m600", "n300_m150", "n300_m1000"),
-  c("r020", "r050", "r080"),
-  paste,
-  sep = "_"
-))
+# Design 44 G5. Julia assigns seed blocks in regime-major order, with
+# ratio varying fastest. Even cells omitted from confirmation have a truth.
+v07_cells <- data.frame(
+  n = rep(c(120, 300, 300), each = 3),
+  m = rep(c(600, 150, 1000), each = 3),
+  regime = rep(
+    c("marker_rich_n120", "marker_limited", "marker_rich_n300"),
+    each = 3
+  ),
+  truth_ratio = rep(c(0.2, 0.5, 0.8), 3),
+  stringsAsFactors = FALSE
+)
+v07_cells$truth_sigma_g2 <- v07_cells$truth_ratio
+v07_cells$truth_sigma_e2 <- 1 - v07_cells$truth_ratio
+v07_expected_cells <- with(
+  v07_cells, sprintf("n%d_m%d_r%03d", n, m, round(100 * truth_ratio))
+)
+rownames(v07_cells) <- v07_expected_cells
 
 v07_abort <- function(...) stop(sprintf(...), call. = FALSE)
 
@@ -81,12 +93,17 @@ v07_read_tsv <- function(path, columns) {
   if (!file.exists(path)) {
     v07_abort("missing file: %s", path)
   }
+  # A one-row file can contain a digest made entirely of digits. Type
+  # inference would silently strip its leading zeros before rbind().
   out <- utils::read.delim(
     path,
     header = TRUE,
     sep = "\t",
     quote = "",
     comment.char = "",
+    colClasses = "character",
+    fill = FALSE,
+    row.names = NULL,
     stringsAsFactors = FALSE,
     check.names = FALSE,
     na.strings = c("NA", "NaN")
@@ -97,25 +114,32 @@ v07_read_tsv <- function(path, columns) {
   out
 }
 
-v07_read_raw <- function(out_dir, tier) {
+v07_read_raw <- function(out_dir, tier, allow_empty = FALSE) {
   root <- file.path(out_dir, "raw", tier)
-  if (!dir.exists(root)) {
+  if (!dir.exists(root) && !allow_empty) {
     v07_abort("missing raw result directory: %s", root)
   }
-  paths <- sort(list.files(
-    root,
-    pattern = "\\.tsv$",
-    recursive = TRUE,
-    full.names = TRUE
-  ))
+  paths <- v07_tier_raw_files(out_dir, tier)
   if (!length(paths)) {
+    if (allow_empty) {
+      out <- as.data.frame(matrix(character(), 0L, length(v07_result_columns)))
+      names(out) <- v07_result_columns
+      return(out)
+    }
     v07_abort("no raw result files under %s", root)
   }
   rows <- lapply(paths, v07_read_tsv, columns = v07_result_columns)
   if (any(vapply(rows, nrow, integer(1)) != 1L)) {
     v07_abort("each raw result file must contain exactly one row")
   }
-  out <- do.call(rbind, rows)
+  out <- v07_normalize_raw(do.call(rbind, rows))
+  expected <- file.path(root, out$cell_id, paste0(as.integer(out$seed), ".tsv"))
+  if (any(paths != expected)) {
+    v07_abort(
+      "raw result path disagrees with cell or seed: %s",
+      paths[which(paths != expected)[1L]]
+    )
+  }
   attr(out, "raw_paths") <- normalizePath(
     paths,
     winslash = "/",
@@ -126,10 +150,19 @@ v07_read_raw <- function(out_dir, tier) {
 }
 
 v07_as_numeric <- function(x, field) {
+  if (is.logical(x) && any(!is.na(x))) {
+    v07_abort("field %s contains logical values", field)
+  }
+  if (is.factor(x)) x <- as.character(x)
   out <- suppressWarnings(as.numeric(x))
   bad <- is.na(out) & !is.na(x)
   if (any(bad)) {
     v07_abort("field %s contains nonnumeric values", field)
+  }
+  if (field %in% c("seed", "n", "m")) {
+    if (any(!is.finite(out) | out != trunc(out) | out < 1 | out > .Machine$integer.max)) {
+      v07_abort("%s must contain positive integers in the campaign range", field)
+    }
   }
   out
 }
@@ -162,6 +195,29 @@ v07_normalize_raw <- function(raw) {
   raw
 }
 
+# Check the Julia driver's emitted values before averaging them. A failed fit
+# can carry estimates, but a successful one must have three finite targets.
+v07_check_estimates <- function(raw) {
+  ok <- raw$converged
+  if (anyNA(raw$error_class) || any(ok != (raw$error_class == "none"))) {
+    v07_abort("converged flag disagrees with error_class")
+  }
+  g <- raw$estimate_sigma_g2[ok]
+  e <- raw$estimate_sigma_e2[ok]
+  ratio <- raw$estimate_ratio[ok]
+  if (any(!is.finite(g) | !is.finite(e) | !is.finite(ratio))) {
+    v07_abort("converged estimates must be finite")
+  }
+  total <- g + e
+  if (
+    any(g < 0 | e < 0 | total <= 0 | !is.finite(total)) ||
+      any(abs(ratio - g / total) > 1e-10)
+  ) {
+    v07_abort("estimate_ratio disagrees with the genomic and residual variances")
+  }
+  invisible(TRUE)
+}
+
 v07_normalize_manifest <- function(manifest) {
   for (field in c(
     "seed",
@@ -178,7 +234,8 @@ v07_normalize_manifest <- function(manifest) {
 }
 
 v07_keys <- function(x) {
-  paste(x$tier, x$cell_id, format(x$seed, scientific = FALSE), sep = "\r")
+  if (!nrow(x)) return(character())
+  paste(x$tier, x$cell_id, as.integer(x$seed), sep = "\r")
 }
 
 v07_assert_unique_keys <- function(x, label) {
@@ -198,6 +255,23 @@ v07_assert_sha256 <- function(x, field) {
   }
 }
 
+v07_validate_design <- function(manifest, tolerance = 1e-10) {
+  if (any(!is.finite(manifest$ridge) | abs(manifest$ridge - 0.01) > tolerance)) {
+    v07_abort("manifest ridge differs from frozen ridge 0.01")
+  }
+  design <- v07_cells[as.character(manifest$cell_id), , drop = FALSE]
+  if (anyNA(manifest$regime) || any(manifest$regime != design$regime)) {
+    v07_abort("manifest regime differs from frozen design")
+  }
+  for (field in setdiff(names(design), "regime")) {
+    delta <- abs(manifest[[field]] - design[[field]])
+    if (any(!is.finite(delta) | delta > tolerance)) {
+      v07_abort("manifest %s differs from frozen design", field)
+    }
+  }
+  invisible(TRUE)
+}
+
 v07_validate_inputs <- function(
   raw,
   manifest,
@@ -210,18 +284,23 @@ v07_validate_inputs <- function(
   v07_assert_unique_keys(raw, "raw results")
   v07_assert_unique_keys(manifest, "manifest")
 
-  if (any(raw$tier != tier) || any(manifest$tier != tier)) {
+  if (
+    !tier %in% c("pilot", "confirm") ||
+      any(!raw$tier %in% tier) || any(!manifest$tier %in% tier)
+  ) {
     v07_abort("tier mismatch: expected %s", tier)
   }
-  if (!setequal(unique(manifest$cell_id), expected_cells)) {
+  if (
+    any(!expected_cells %in% v07_expected_cells) ||
+      any(!manifest$cell_id %in% expected_cells) ||
+      (tier == "pilot" && !setequal(manifest$cell_id, expected_cells))
+  ) {
     v07_abort("manifest cell labels differ from the frozen cell set")
   }
   if (!identical(sort(v07_keys(raw)), sort(v07_keys(manifest)))) {
     v07_abort("raw attempted seeds do not exactly equal manifest seeds")
   }
-  if (any(abs(manifest$ridge - 0.01) > tolerance)) {
-    v07_abort("manifest ridge differs from frozen ridge 0.01")
-  }
+  v07_validate_design(manifest, tolerance)
 
   joined <- match(v07_keys(raw), v07_keys(manifest))
   for (field in c(
@@ -238,13 +317,23 @@ v07_validate_inputs <- function(
     }
   }
 
-  for (field in c("marker_hash", "id_hash", "kernel_hash")) {
-    v07_assert_sha256(as.character(raw[[field]]), field)
+  if (anyNA(raw$error_class) || any(!nzchar(trimws(raw$error_class)))) {
+    v07_abort("every attempt must have an error_class")
+  }
+  # Julia cannot fingerprint a panel with no retained markers. Its failed
+  # attempt still belongs in the denominator. Never accept partial hashes.
+  hashes <- c("marker_hash", "id_hash", "kernel_hash")
+  no_panel <- !raw$converged & raw$error_class == "input_all_monomorphic" &
+    is.na(raw$estimate_sigma_g2) & is.na(raw$estimate_sigma_e2) &
+    is.na(raw$estimate_ratio) &
+    rowSums(is.na(raw[hashes])) == length(hashes)
+  for (field in hashes) {
+    v07_assert_sha256(as.character(raw[[field]][!no_panel]), field)
   }
   # IDs are deterministically id1,...,idn. Therefore every seed with the same n
   # must have exactly the same order fingerprint, even though marker/kernel
   # fingerprints legitimately vary by seed.
-  id_hashes_by_n <- split(raw$id_hash, raw$n)
+  id_hashes_by_n <- split(raw$id_hash[!no_panel], raw$n[!no_panel])
   if (
     any(vapply(id_hashes_by_n, function(x) length(unique(x)) != 1L, logical(1)))
   ) {
@@ -256,15 +345,42 @@ v07_validate_inputs <- function(
 v07_validate_disjoint_seeds <- function(pilot_manifest, confirm_manifest) {
   pilot_manifest <- v07_normalize_manifest(pilot_manifest)
   confirm_manifest <- v07_normalize_manifest(confirm_manifest)
-  scientific_key <- function(x) {
-    paste(x$cell_id, format(x$seed, scientific = FALSE), sep = "\r")
-  }
-  overlap <- intersect(
-    scientific_key(pilot_manifest),
-    scientific_key(confirm_manifest)
-  )
+  overlap <- intersect(pilot_manifest$seed, confirm_manifest$seed)
   if (length(overlap)) {
     v07_abort("pilot and confirmation seed blocks overlap")
+  }
+  invisible(TRUE)
+}
+
+# Enforce the full schedule at the campaign boundary. Small, independent
+# arithmetic checks can still use v07_recompute_summary() on a single cell.
+v07_validate_schedule <- function(manifest, tier, pilot = NULL) {
+  manifest <- v07_normalize_manifest(manifest)
+  if (any(!manifest$cell_id %in% v07_expected_cells) ||
+      any(!manifest$tier %in% tier)) {
+    v07_abort("unexpected cell or tier in %s seed schedule", tier)
+  }
+  v07_validate_design(manifest)
+  base <- 2027120000 + 10000 * seq_along(v07_expected_cells)
+  sizes <- rep(48L, length(base))
+  if (tier == "confirm") {
+    if (is.null(pilot)) v07_abort("confirmation needs a checked pilot summary")
+    # required_n is the cell maximum across all three targets. The capped
+    # value of 2000 on a PRECISION_BLOCKER row is never a request to run it.
+    plan <- pilot[pilot$target == "ratio", , drop = FALSE]
+    plan <- plan[match(v07_expected_cells, plan$cell_id), , drop = FALSE]
+    sizes <- ifelse(
+      plan$cell_status == "CONFIRMATION_ELIGIBLE", plan$required_n, 0
+    )
+    base <- base + 1000
+  }
+  for (i in seq_along(base)) {
+    cell <- v07_expected_cells[i]
+    actual <- manifest$seed[manifest$cell_id == cell]
+    expected <- base[i] + seq_len(sizes[i])
+    if (length(actual) != length(expected) || !setequal(actual, expected)) {
+      v07_abort("%s seed schedule differs for %s", tier, cell)
+    }
   }
   invisible(TRUE)
 }
@@ -281,8 +397,11 @@ v07_wilson <- function(k, n, z = stats::qnorm(0.975)) {
 }
 
 v07_failure_classes <- function(x) {
-  tab <- table(as.character(x))
-  paste(paste0(names(tab), "=", as.integer(tab)), collapse = ";")
+  if (!length(x)) return("")
+  # Match Julia's string ordering independently of LC_COLLATE.
+  classes <- sort(unique(as.character(x)), method = "radix")
+  counts <- tabulate(match(x, classes), nbins = length(classes))
+  paste(paste0(classes, "=", counts), collapse = ";")
 }
 
 v07_recompute_summary <- function(
@@ -305,10 +424,11 @@ v07_recompute_summary <- function(
     eligible <- cr$converged & finite
     n_attempted <- nrow(cr)
     n_converged <- sum(eligible)
-    rate <- n_converged / n_attempted
+    rate <- if (n_attempted) n_converged / n_attempted else NA_real_
     wilson <- v07_wilson(n_converged, n_attempted, z)
-    truths <- unique(cm[c("truth_sigma_g2", "truth_sigma_e2", "truth_ratio")])
-    if (nrow(truths) != 1L) {
+    truths <- v07_cells[cell, , drop = FALSE]
+    truth_fields <- c("truth_sigma_g2", "truth_sigma_e2", "truth_ratio")
+    if (nrow(unique(cm[truth_fields])) > 1L) {
       v07_abort("truth varies within cell %s", cell)
     }
     targets <- list(
@@ -363,7 +483,9 @@ v07_recompute_summary <- function(
     stats_rows <- do.call(rbind, stats_rows)
     raw_max <- max(stats_rows$required_n_raw)
     required_n <- min(max(200, raw_max), 2000)
-    cell_status <- if (tier == "pilot" && rate < 0.95) {
+    cell_status <- if (tier == "confirm" && !nrow(cm)) {
+      "NOT_SCHEDULED"
+    } else if (tier == "pilot" && rate < 0.95) {
       "STOP_LOW_PILOT_CONVERGENCE"
     } else if (tier == "pilot" && max(200, raw_max) > 2000) {
       "PRECISION_BLOCKER"
@@ -405,11 +527,11 @@ v07_recompute_summary <- function(
   out[v07_summary_columns]
 }
 
-v07_equal_numeric <- function(x, y, tolerance) {
+v07_numeric_matches <- function(x, y, tolerance) {
   same_missing <- is.na(x) == is.na(y)
   same_value <- is.na(x) |
     (is.finite(x) & is.finite(y) & abs(x - y) <= tolerance)
-  all(same_missing & same_value)
+  same_missing & same_value
 }
 
 v07_compare_summary <- function(recomputed, julia_summary, tolerance = 1e-10) {
@@ -428,11 +550,15 @@ v07_compare_summary <- function(recomputed, julia_summary, tolerance = 1e-10) {
     ,
     drop = FALSE
   ]
-  numeric_fields <- c(
+  count_fields <- c(
     "n_expected",
     "n_attempted",
     "n_converged",
     "n_bias_rows",
+    "required_n_raw",
+    "required_n"
+  )
+  numeric_fields <- c(
     "convergence_rate",
     "wilson_lower",
     "wilson_upper",
@@ -443,9 +569,7 @@ v07_compare_summary <- function(recomputed, julia_summary, tolerance = 1e-10) {
     "bias_ci_lower",
     "bias_ci_upper",
     "pilot_sd_upper",
-    "margin",
-    "required_n_raw",
-    "required_n"
+    "margin"
   )
   logical_fields <- "target_pass"
   character_fields <- c(
@@ -455,11 +579,18 @@ v07_compare_summary <- function(recomputed, julia_summary, tolerance = 1e-10) {
     "cell_status",
     "failure_classes"
   )
-  for (field in numeric_fields) {
+  for (field in c(count_fields, numeric_fields)) {
     lhs <- v07_as_numeric(recomputed[[field]], field)
     rhs <- v07_as_numeric(julia_summary[[field]], field)
-    if (!v07_equal_numeric(lhs, rhs, tolerance)) {
-      v07_abort("summary mismatch in %s", field)
+    tol <- if (field %in% count_fields) 0 else tolerance
+    bad <- which(!v07_numeric_matches(lhs, rhs, tol))
+    if (length(bad)) {
+      i <- bad[1L]
+      v07_abort(
+        "summary mismatch in %s for %s/%s/%s (R %.17g, Julia %.17g)",
+        field, recomputed$tier[i], recomputed$cell_id[i], recomputed$target[i],
+        lhs[i], rhs[i]
+      )
     }
   }
   for (field in logical_fields) {
@@ -480,8 +611,7 @@ v07_compare_summary <- function(recomputed, julia_summary, tolerance = 1e-10) {
   invisible(TRUE)
 }
 
-# A SHA-256 command is used because base R exposes MD5 but not SHA-256. The
-# semantic gates remain authoritative if no usable platform command is present.
+# Older R versions need a platform command for SHA-256.
 v07_extract_sha256 <- function(output) {
   output <- tolower(trimws(output))
   unix_candidates <- sub("^([0-9a-f]{64})[[:space:]].*$", "\\1", output)
@@ -500,6 +630,7 @@ v07_extract_sha256 <- function(output) {
 }
 
 v07_sha256 <- function(path) {
+  path <- shQuote(normalizePath(path, mustWork = TRUE))
   commands <- list(
     list(command = "shasum", args = c("-a", "256", path)),
     list(command = "sha256sum", args = path),
@@ -534,11 +665,22 @@ v07_sha256 <- function(path) {
   )
 }
 
+v07_hash_files <- function(files) {
+  # Hash the complete tier in one call when the R installation supports it.
+  # Keep the original command backend and the same ordered, two-column lock.
+  if ("sha256sum" %in% getNamespaceExports("tools")) {
+    hashes <- unname(tools::sha256sum(files))
+    v07_assert_sha256(hashes, "file checksums")
+    return(hashes)
+  }
+  unname(vapply(files, v07_sha256, character(1)))
+}
+
 v07_has_sha256_command <- function() {
   probe <- tempfile("hsquared-v07-sha256-")
   on.exit(unlink(probe), add = TRUE)
   writeLines("SHA-256 backend probe", probe, useBytes = TRUE)
-  !inherits(try(v07_sha256(probe), silent = TRUE), "try-error")
+  !inherits(try(v07_hash_files(probe), silent = TRUE), "try-error")
 }
 
 v07_raw_lock_path <- function(out_dir, tier) {
@@ -558,6 +700,13 @@ v07_tier_raw_files <- function(out_dir, tier) {
   ))
 }
 
+v07_relative_paths <- function(out_dir, files) {
+  root <- paste0(normalizePath(out_dir, winslash = "/", mustWork = TRUE), "/")
+  paths <- normalizePath(files, winslash = "/", mustWork = TRUE)
+  if (!all(startsWith(paths, root))) v07_abort("raw file outside campaign directory")
+  substring(paths, nchar(root) + 1L)
+}
+
 v07_write_raw_lock <- function(
   out_dir,
   tier,
@@ -570,15 +719,9 @@ v07_write_raw_lock <- function(
   if (!length(files)) {
     v07_abort("no raw %s TSV files to seal", tier)
   }
-  root <- paste0(normalizePath(out_dir, winslash = "/", mustWork = TRUE), "/")
-  rel <- sub(
-    paste0("^", root),
-    "",
-    normalizePath(files, winslash = "/", mustWork = TRUE)
-  )
   lock <- data.frame(
-    path = rel,
-    sha256 = vapply(files, v07_sha256, character(1)),
+    path = v07_relative_paths(out_dir, files),
+    sha256 = v07_hash_files(files),
     stringsAsFactors = FALSE
   )
   utils::write.table(lock, path, sep = "\t", row.names = FALSE, quote = FALSE)
@@ -591,62 +734,64 @@ v07_verify_raw_lock <- function(
   path = v07_raw_lock_path(out_dir, tier)
 ) {
   lock <- v07_read_tsv(path, c("path", "sha256"))
-  root <- paste0(normalizePath(out_dir, winslash = "/", mustWork = TRUE), "/")
-  current_paths <- sub(
-    paste0("^", root),
-    "",
-    normalizePath(
-      v07_tier_raw_files(out_dir, tier),
-      winslash = "/",
-      mustWork = TRUE
-    )
-  )
+  current_paths <- v07_relative_paths(out_dir, v07_tier_raw_files(out_dir, tier))
   if (!identical(sort(as.character(lock$path)), sort(current_paths))) {
     v07_abort("%s raw checksum lock file set differs from current files", tier)
   }
-  current <- vapply(file.path(out_dir, lock$path), v07_sha256, character(1))
-  if (!identical(unname(current), as.character(lock$sha256))) {
+  current <- v07_hash_files(file.path(out_dir, lock$path))
+  if (!identical(current, as.character(lock$sha256))) {
     v07_abort("raw campaign checksum lock does not match current files")
   }
   invisible(TRUE)
 }
 
-v07_run_gate <- function(out_dir, tier, tolerance = 1e-10, verify_lock = TRUE) {
-  manifest_name <- if (tier == "pilot") {
-    "pilot_manifest.tsv"
-  } else {
-    "confirmation_manifest.tsv"
+v07_run_gate <- function(
+  out_dir, tier, tolerance = 1e-10, verify_lock = TRUE, write_lock = FALSE
+) {
+  if (!tier %in% c("pilot", "confirm")) {
+    v07_abort("tier must be pilot or confirm")
   }
-  raw <- v07_read_raw(out_dir, tier)
-  manifest <- v07_read_tsv(
-    file.path(out_dir, manifest_name),
-    v07_manifest_columns
+  check_tier <- function(name, manifest) {
+    empty <- name == "confirm" && !nrow(manifest)
+    raw <- v07_read_raw(out_dir, name, allow_empty = empty)
+    sealing <- write_lock && name == tier
+    if (
+      verify_lock && !sealing &&
+        (!empty || file.exists(v07_raw_lock_path(out_dir, name)))
+    ) {
+      v07_verify_raw_lock(out_dir, name)
+    }
+    if (nrow(raw)) v07_check_estimates(raw)
+    recomputed <- v07_recompute_summary(raw, manifest, name)
+    julia <- v07_read_tsv(
+      file.path(out_dir, paste0(name, "_summary.tsv")),
+      v07_summary_columns
+    )
+    v07_compare_summary(recomputed, julia, tolerance)
+    recomputed
+  }
+
+  # Neither the confirmation manifest nor the Julia summary can establish
+  # which cells were eligible. Derive that decision from all 432 pilot rows.
+  pilot_manifest <- v07_read_tsv(
+    file.path(out_dir, "pilot_manifest.tsv"), v07_manifest_columns
   )
-  if (verify_lock) {
+  v07_validate_schedule(pilot_manifest, "pilot")
+  pilot <- check_tier("pilot", pilot_manifest)
+  path <- file.path(out_dir, "confirmation_manifest.tsv")
+  if (tier == "confirm" || file.exists(path)) {
+    confirm <- v07_read_tsv(path, v07_manifest_columns)
+    v07_validate_disjoint_seeds(pilot_manifest, confirm)
+    v07_validate_schedule(confirm, "confirm", pilot)
+  }
+  result <- if (tier == "pilot") pilot else check_tier("confirm", confirm)
+  # Never seal an invalid or incomplete run. When sealing confirmation the
+  # pilot lock must already have been checked above.
+  if (write_lock && any(result$n_attempted > 0)) {
+    v07_write_raw_lock(out_dir, tier)
     v07_verify_raw_lock(out_dir, tier)
   }
-  if (
-    file.exists(file.path(out_dir, "pilot_manifest.tsv")) &&
-      file.exists(file.path(out_dir, "confirmation_manifest.tsv"))
-  ) {
-    v07_validate_disjoint_seeds(
-      v07_read_tsv(
-        file.path(out_dir, "pilot_manifest.tsv"),
-        v07_manifest_columns
-      ),
-      v07_read_tsv(
-        file.path(out_dir, "confirmation_manifest.tsv"),
-        v07_manifest_columns
-      )
-    )
-  }
-  recomputed <- v07_recompute_summary(raw, manifest, tier)
-  julia <- v07_read_tsv(
-    file.path(out_dir, paste0(tier, "_summary.tsv")),
-    v07_summary_columns
-  )
-  v07_compare_summary(recomputed, julia, tolerance)
-  invisible(recomputed)
+  invisible(result)
 }
 
 v07_option <- function(args, key, default = NULL) {
@@ -661,7 +806,7 @@ v07_option <- function(args, key, default = NULL) {
 v07_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   out_dir <- v07_option(args, "out-dir")
   tier <- v07_option(args, "tier")
-  if (is.null(out_dir) || !tier %in% c("pilot", "confirm")) {
+  if (is.null(out_dir) || is.null(tier) || !tier %in% c("pilot", "confirm")) {
     v07_abort(
       "usage: Rscript tools/v07_genomic_recovery_recompute.R --out-dir=PATH --tier=pilot|confirm [--write-lock=true]"
     )
@@ -670,15 +815,14 @@ v07_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     tolower(v07_option(args, "write-lock", "false")),
     "true"
   )
-  if (write_lock) {
-    v07_write_raw_lock(out_dir, tier)
-  }
-  result <- v07_run_gate(out_dir, tier)
+  result <- v07_run_gate(out_dir, tier, write_lock = write_lock)
   message(sprintf(
-    "v0.7 %s independent R recomputation: PASS (%d summary rows)",
+    "v0.7 %s R and Julia summaries agree (%d rows)",
     tier,
     nrow(result)
   ))
+  cells <- result[result$target == "ratio", ]
+  message(v07_failure_classes(cells$cell_status))
 }
 
 if (sys.nframe() == 0L) {
