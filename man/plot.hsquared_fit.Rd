@@ -4,7 +4,7 @@
 \alias{plot.hsquared_fit}
 \title{Diagnostic plots for a fitted animal model}
 \usage{
-\method{plot}{hsquared_fit}(x, type = c("variance", "residuals"), ...)
+\method{plot}{hsquared_fit}(x, type = c("variance", "residuals"), ..., trait = NULL)
 }
 \arguments{
 \item{x}{An \code{hsquared_fit} object.}
@@ -12,6 +12,9 @@
 \item{type}{Which panel to draw: \code{"variance"} or \code{"residuals"}.}
 
 \item{...}{Passed to the underlying base-graphics call.}
+
+\item{trait}{Exact response name for a multivariate Gaussian animal model.
+Required for its residual plot. Omit for univariate models.}
 }
 \value{
 \code{x}, invisibly.
@@ -23,7 +26,9 @@ available:
 \details{
 \itemize{
 \item \code{type = "variance"} (default) plots the estimated variance components as
-points. When the fit carries the \strong{experimental} variance-component
+points. For a multivariate model, the labels identify both component
+and trait. Use \code{trait} to show one trait in its own units.
+When a univariate fit carries the \strong{experimental} variance-component
 standard errors (see \code{\link[=variance_component_standard_errors]{variance_component_standard_errors()}}), it adds
 approximate \verb{+/- 1.96 * SE} whiskers and labels the panel experimental;
 those intervals are asymptotic, REML-only, and not coverage-calibrated. The
@@ -31,7 +36,12 @@ governing coverage study found under-coverage for the sigma^2_a delta/Wald
 interval (worst interior coverage 0.897 at h^2 = 0.5), so no conservative
 direction is claimed for the plotted variance-component SE.
 \item \code{type = "residuals"} plots residuals against fitted values (with a zero
-reference line), when the fit carries fitted values and a response.
+reference line). For a Gaussian multivariate animal model, select one
+trait, for example \code{plot(fit, "residuals", trait = "weight")}. The
+conditional fitted value adds the fixed effects, breeding value and,
+for a model with \code{\link[=permanent]{permanent()}}, the permanent environmental effect.
+The plot includes each record with an observed value for that trait.
+These in-sample diagnostics do not extend \code{\link[stats:predict]{stats::predict()}} to new data.
 }
 
 No plotting dependency is added; this uses base graphics only.
