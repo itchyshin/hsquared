@@ -271,6 +271,19 @@ hs_build_bridge_payload <- function(spec) {
   )
 }
 
+# Only the dispatch copy is in unit-SD coordinates. Keep the fitted payload
+# in the user's units, including the response used for model comparisons.
+# Do not center y: the fixed design need not include an intercept.
+hs_rr_dispatch_response <- function(payload) {
+  s <- hs_rr_response_scale(payload$y)
+  list(y = payload$y / s, scale = s)
+}
+
+hs_rr_response_scale <- function(y) {
+  s <- if (length(y) > 1L) stats::sd(y) else NA_real_
+  if (is.finite(s) && s > 0) s else 1
+}
+
 # Supplied-relationship-inverse primary effect (genomic `Ginv` or single-step
 # `Hinv`): build Z from the record incidence and carry the user-supplied
 # relationship inverse (no pedigree). The engine fits a relationship-inverse-
