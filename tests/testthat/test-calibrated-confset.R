@@ -56,3 +56,39 @@ test_that("calibrated pedigree heritability reports unavailable candidates", {
   expect_error(calibrated_confset(f$y, f$X, f$A, nsim = 0), "positive integer")
   expect_error(calibrated_confset(f$y, f$X, f$A, draws = list()), "response matrix")
 })
+
+test_that("additive variance fixes Va in original units and refits Ve", {
+  f <- hsquared:::hs_pedigree_h2_fixture()
+  residual <- qr.resid(qr(f$X), f$y)
+  outer <- 2 * sum(residual^2) / min(eigen(f$A, symmetric = TRUE)$values)
+  grid <- c(0, .3, outer)
+  ci <- calibrated_confset(f$y, f$X, f$A, grid,
+                           target = "additive_variance", nsim = 5L)
+  expect_identical(ci$target, "additive_variance")
+  expect_true(ci$upper_tail_unresolved)
+  expect_identical(ci$status, "unresolved_upper_tail")
+  expect_equal(ci$estimate, ci$fit$va)
+  expect_equal(ci$tests[[1]]$null$ve, sum(residual^2) / (length(f$y) - ncol(f$X)))
+  expect_equal(ci$tests[[3]]$null$ve, 0)
+  expect_equal(vapply(ci$tests, function(test) test$null$va, numeric(1)), grid)
+
+  direct <- function(ve, va) {
+    L <- t(chol(va * f$A + ve * diag(length(f$y))))
+    wx <- forwardsolve(L, f$X)
+    wy <- forwardsolve(L, f$y)
+    fit <- qr(wx)
+    residual <- qr.resid(fit, wy)
+    df <- length(residual) - ncol(f$X)
+    sum(log(diag(L))) + sum(log(abs(diag(qr.R(fit))))) +
+      (sum(residual^2) + df * log(2 * pi)) / 2
+  }
+  for (i in seq_along(grid)) {
+    null <- ci$tests[[i]]$null
+    oracle <- stats::optimize(direct, c(1e-12, 2*sum(residual^2)), va=grid[i])
+    reference <- min(oracle$objective, if (grid[i] > 0) direct(0, grid[i]) else Inf)
+    expect_equal(-null$loglik, reference, tolerance = 1e-9)
+    expect_equal(-null$loglik, direct(null$ve, grid[i]), tolerance = 1e-9)
+  }
+  expect_error(calibrated_confset(f$y, f$X, f$A, target="additive_variance"),
+               "variance grid")
+})
