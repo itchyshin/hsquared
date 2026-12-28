@@ -1,5 +1,11 @@
 # hsquared (development version)
 
+* Fixed: `gwas()` with one marker. With `genome_wide = TRUE` or
+  `method = "mixed"` it stopped with an error about marker names, and with plain
+  `method = "single"` it showed only the first letter of the name. The numbers of
+  the plain scan were right. `method = "loco"` still needs at least two marker
+  groups.
+
 * **Behaviour change: the nominal columns of `gwas(genome_wide = TRUE)` are now
   those of the plain `method = "single"` scan.** The `se`, `z`, `chisq`, `lod`,
   `p_value`, `bonferroni_p` and `bh_qvalue` columns used the fit's residual
