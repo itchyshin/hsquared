@@ -59,6 +59,7 @@ Suggests:
     knitr,
     lme4,
     nadiv,
+    nlme,
     pedigreemm,
     rmarkdown,
     sommer,
