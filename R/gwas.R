@@ -103,12 +103,12 @@
 #'   neither variance, so it works on such a fit and gives the same scan as the
 #'   animal-only fit. Direct-maternal and random-regression fits are refused by
 #'   every method.
-#' @param markers A numeric matrix of marker dosages with one row per animal in
+#' @param markers A numeric matrix of marker dosages from 0 to 2 with one row per animal in
 #'   the fit's pedigree and one column per marker. Row names are required and
 #'   must match the fit's pedigree IDs exactly; they are reordered to the fit's
 #'   normalized pedigree.
-#' @param marker_ids Optional marker names; defaults to the `markers` column
-#'   names, then to sequential ids.
+#' @param marker_ids Optional marker names. Defaults to the `markers` column
+#'   names, then to sequential IDs. Names must be present and nonblank.
 #' @param method `"mixed"` (default) for the relatedness-corrected mixed-model
 #'   (GLS) scan with one whole-pedigree relationship correction across all
 #'   markers; `"single"` for the relatedness-**un**corrected single-marker (OLS)
@@ -215,18 +215,28 @@ gwas.hsquared_fit <- function(
   # `method = "single"` without `genome_wide` reads neither variance (it uses its
   # own OLS residual variance); every other path passes the fit's variances to
   # the engine.
-  hs_validate_gwas_fit(
-    object,
-    uses_variances = !identical(method, "single") || genome_wide
-  )
+  uses_variances <- !identical(method, "single") || genome_wide
+  hs_validate_gwas_fit(object, uses_variances = uses_variances)
   payload <- object$payload
   if (genome_wide) {
     hs_validate_gwas_genome_wide_design(payload$X)
     hs_validate_gwas_genome_wide_records(payload$Z, payload$pedigree)
   }
-  vc <- object$result$variance_components
-  sigma_a2 <- vc$estimate[vc$component == "animal"][[1L]]
-  sigma_e2 <- vc$estimate[vc$component == "residual"][[1L]]
+  if (uses_variances) {
+    vc <- object$result$variance_components
+    sigma_a2 <- vc$estimate[vc$component == "animal"]
+    sigma_e2 <- vc$estimate[vc$component == "residual"]
+    if (
+      !is.numeric(vc$estimate) || length(sigma_a2) != 1L || length(sigma_e2) != 1L ||
+        !is.finite(sigma_a2) || sigma_a2 < 0 || !is.finite(sigma_e2) || sigma_e2 <= 0
+    ) {
+      stop(
+        "`gwas()` needs finite variances, one nonnegative animal variance ",
+        "and one positive residual variance. Inspect `variance_components(fit)`.",
+        call. = FALSE
+      )
+    }
+  }
 
   markers <- hs_validate_gwas_markers(markers, payload)
   marker_ids <- hs_gwas_marker_ids(marker_ids, markers)
@@ -241,64 +251,81 @@ gwas.hsquared_fit <- function(
     )
   }
   markers_rec <- as.matrix(payload$Z %*% markers)
-  single_sigma_e2 <- if (identical(method, "single") && !genome_wide) {
-    hs_gwas_single_ols_residual_mse(payload$y, payload$X, markers_rec)
-  } else {
-    NULL
+  # X'V^-1 X loses precision for predictors with a large offset (e.g. dates).
+  # Subtracting the mean preserves the fixed-effect space only with an intercept.
+  X <- payload$X
+  if (ncol(X) > 1L && all(is.finite(X))) {
+    intercept <- colSums(X == 1) == nrow(X)
+    if (any(intercept) && any(!intercept)) {
+      covariates <- X[, !intercept, drop = FALSE]
+      X[, !intercept] <- sweep(covariates, 2L, colMeans(covariates))
+    }
+  }
+  if (identical(method, "single") && !genome_wide) {
+    single_sigma_e2 <- hs_gwas_single_ols_residual_mse(payload$y, X, markers_rec)
   }
 
   hs_julia_setup(project)
   JuliaCall::julia_assign("hsq_y", payload$y)
-  JuliaCall::julia_assign("hsq_X", payload$X)
+  JuliaCall::julia_assign("hsq_X", X)
   JuliaCall::julia_assign("hsq_markers", markers_rec)
-  JuliaCall::julia_assign("hsq_sigma_e2", as.numeric(sigma_e2))
+  if (uses_variances) {
+    JuliaCall::julia_assign("hsq_sigma_e2", as.numeric(sigma_e2))
+  }
   hs_julia_assign_strings("hsq_marker_ids", marker_ids)
   if (genome_wide) {
     genome_wide_raw <- hs_gwas_genome_wide_test(n_permutations, seed)
     calibration <- hs_validate_gwas_calibration_metadata(
-      hs_gwas_genome_wide_calibration(genome_wide_raw, n_permutations, seed),
+      hs_gwas_genome_wide_calibration(
+        genome_wide_raw, n_permutations, seed, marker_ids
+      ),
       scan_method = method
     )
-    single_sigma_e2 <- hs_gwas_single_ols_residual_mse(
-      payload$y,
-      payload$X,
-      markers_rec
-    )
+    single_sigma_e2 <- hs_gwas_single_ols_residual_mse(payload$y, X, markers_rec)
   }
-  if (identical(method, "mixed")) {
+  if (!identical(method, "single")) {
     hs_julia_assign_sparse_csc("hsq_Z", payload$Z)
-    JuliaCall::julia_assign("hsq_id", payload$pedigree$id)
-    JuliaCall::julia_assign(
-      "hsq_sire",
-      hs_parent_for_julia(payload$pedigree$sire)
-    )
-    JuliaCall::julia_assign(
-      "hsq_dam",
-      hs_parent_for_julia(payload$pedigree$dam)
-    )
     JuliaCall::julia_assign("hsq_sigma_a2", as.numeric(sigma_a2))
+    if (identical(method, "mixed")) {
+      JuliaCall::julia_assign("hsq_id", payload$pedigree$id)
+      JuliaCall::julia_assign(
+        "hsq_sire",
+        hs_parent_for_julia(payload$pedigree$sire)
+      )
+      JuliaCall::julia_assign(
+        "hsq_dam",
+        hs_parent_for_julia(payload$pedigree$dam)
+      )
+      setup <- paste(
+        "hsq_ped = HSquared.normalize_pedigree(hsq_id, hsq_sire, hsq_dam);",
+        "hsq_Ainv = HSquared.pedigree_inverse(hsq_ped);"
+      )
+      scan <- "HSquared.mixed_model_marker_scan(y, hsq_X, hsq_Z, hsq_Ainv,"
+    } else {
+      # Construct LOCO relationships on animals, test markers on records.
+      JuliaCall::julia_assign("hsq_markers_animal", markers)
+      JuliaCall::julia_assign("hsq_groups", marker_groups)
+      setup <- paste(
+        "hsq_prec = HSquared.loco_relationship_precisions(",
+        "hsq_markers_animal, hsq_groups);"
+      )
+      scan <- paste(
+        "HSquared.loco_mixed_model_marker_scan(y, hsq_X, hsq_Z,",
+        "hsq_prec, hsq_groups,"
+      )
+    }
+    # The GLS information w'Pw scales as 1 / variance. Work in common
+    # units so the engine's absolute collinearity check is independent of
+    # the trait units. Only the effect and its SE need converting back.
+    variance_scale <- max(sigma_a2, sigma_e2)
+    JuliaCall::julia_assign("hsq_variance_scale", variance_scale)
     scan_cmd <- paste(
-      "hsq_ped = HSquared.normalize_pedigree(hsq_id, hsq_sire, hsq_dam);",
-      "hsq_Ainv = HSquared.pedigree_inverse(hsq_ped);",
-      "hsq_scan = HSquared.mixed_model_marker_scan(",
-      "hsq_y, hsq_X, hsq_Z, hsq_Ainv, hsq_markers, hsq_sigma_a2, hsq_sigma_e2;",
-      "marker_ids = hsq_marker_ids);"
-    )
-  } else if (identical(method, "loco")) {
-    # leave-one-group-out: precisions from ANIMAL-level markers (n_animals x
-    # n_animals, the Ainv slot); the scan tests the RECORD-level markers. Reuses
-    # the pedigree fit's variance components (genomic-vs-pedigree scale mismatch
-    # is stated in print()/docs).
-    hs_julia_assign_sparse_csc("hsq_Z", payload$Z)
-    JuliaCall::julia_assign("hsq_markers_animal", markers)
-    JuliaCall::julia_assign("hsq_groups", as.character(marker_groups))
-    JuliaCall::julia_assign("hsq_sigma_a2", as.numeric(sigma_a2))
-    scan_cmd <- paste(
-      "hsq_prec = HSquared.loco_relationship_precisions(",
-      "hsq_markers_animal, hsq_groups);",
-      "hsq_scan = HSquared.loco_mixed_model_marker_scan(",
-      "hsq_y, hsq_X, hsq_Z, hsq_prec, hsq_groups, hsq_markers,",
-      "hsq_sigma_a2, hsq_sigma_e2; marker_ids = hsq_marker_ids);"
+      setup,
+      "hsq_scan = let v = hsq_variance_scale;",
+      "y = hsq_y ./ sqrt(v);",
+      "HSquared.marker_scan_result_payload(",
+      scan, "hsq_markers, hsq_sigma_a2 / v, hsq_sigma_e2 / v;",
+      "marker_ids = hsq_marker_ids)) end;"
     )
   } else {
     # relatedness-UNcorrected single-marker (OLS) scan: no Z / Ainv / sigma_a2.
@@ -325,33 +352,39 @@ gwas.hsquared_fit <- function(
     scan_cmd,
     "hsq_gwas_raw = Dict{String,Any}(",
     "\"marker_ids\" => string.(collect(hsq_scan.marker_ids)),",
+    "\"n_markers\" => length(hsq_scan.marker_ids),",
     "\"effects\" => collect(Float64, hsq_scan.effects),",
     "\"standard_errors\" => collect(Float64, hsq_scan.standard_errors),",
     "\"z_scores\" => collect(Float64, hsq_scan.z_scores),",
     "\"chisq\" => collect(Float64, hsq_scan.chisq),",
     "\"p_values\" => collect(Float64, hsq_scan.p_values),",
-    "\"bonferroni\" => collect(Float64, hsq_scan.bonferroni_p_values),",
-    "\"bh\" => collect(Float64, hsq_scan.bh_q_values),",
-    "\"lod\" => collect(Float64, hsq_scan.lod_scores)",
+    "\"bonferroni_p_values\" => collect(Float64, hsq_scan.bonferroni_p_values),",
+    "\"bh_q_values\" => collect(Float64, hsq_scan.bh_q_values),",
+    "\"lod_scores\" => collect(Float64, hsq_scan.lod_scores)",
     ");"
   ))
   raw <- JuliaCall::julia_eval("hsq_gwas_raw")
   if (identical(method, "single")) {
-    raw$bonferroni <- stats::p.adjust(raw$p_values, method = "bonferroni")
-    raw$bh <- stats::p.adjust(raw$p_values, method = "BH")
+    raw$bonferroni_p_values <- stats::p.adjust(
+      raw$p_values, method = "bonferroni"
+    )
+    raw$bh_q_values <- stats::p.adjust(raw$p_values, method = "BH")
+  } else {
+    raw$effects <- raw$effects * sqrt(variance_scale)
+    raw$standard_errors <- raw$standard_errors * sqrt(variance_scale)
   }
   if (genome_wide) {
     raw$genome_wide_p_values <- genome_wide_raw$genome_wide_p_values
     calibration$threshold <- hs_gwas_lod_threshold(
       genome_wide_raw$genome_wide_threshold,
       genome_wide_raw$chisq,
-      raw$lod,
+      raw$lod_scores,
       payload$y,
       sigma_e2
     )
     raw$calibration <- calibration
   }
-  hs_normalize_gwas_result(raw, method = method)
+  hs_normalize_gwas_result(raw, method = method, marker_ids = marker_ids)
 }
 
 # JuliaCall turns a length-one character vector into a plain Julia string. The
@@ -380,6 +413,7 @@ hs_gwas_genome_wide_test <- function(n_permutations, seed) {
     "n_permutations = hsq_nperm, alpha = hsq_alpha, sigma_e2 = hsq_sigma_e2,",
     "marker_ids = hsq_marker_ids, rng = Random.MersenneTwister(hsq_seed));",
     "hsq_genome_wide_raw = Dict{String,Any}(",
+    "\"marker_ids\" => string.(collect(hsq_scan.marker_ids)),",
     "\"chisq\" => collect(Float64, hsq_scan.chisq),",
     "\"genome_wide_p_values\" => collect(Float64, hsq_scan.genome_wide_p_values),",
     "\"genome_wide_threshold\" => hsq_scan.genome_wide_threshold,",
@@ -396,16 +430,52 @@ hs_gwas_genome_wide_test <- function(n_permutations, seed) {
 # `empirical_type1 = NA` and `validation_reference` names the HSquared.jl
 # type-I-control gate. The engine's chi-square threshold is divided by 2 log(10);
 # hs_gwas_lod_threshold() then moves it to the scale of the `lod` column.
-hs_gwas_genome_wide_calibration <- function(raw, n_permutations, seed) {
+hs_gwas_genome_wide_calibration <- function(raw, n_permutations, seed, marker_ids) {
+  # These rows are joined to a separate OLS scan. Verify the permutation
+  # run itself before attaching the engine's type-I validation reference.
+  expected <- list(
+    marker_ids = marker_ids,
+    calibration_method = "permutation_addone",
+    marker_panel_mode = "fixed",
+    alpha = 0.05,
+    n_permutations = as.double(n_permutations)
+  )
+  for (field in names(expected)) {
+    actual <- raw[[field]]
+    if (is.integer(actual)) {
+      actual <- as.double(actual)
+    }
+    if (!identical(actual, expected[[field]])) {
+      stop("Unexpected GWAS permutation `", field, "`.", call. = FALSE)
+    }
+  }
+  chisq <- raw[["chisq"]]
+  if (
+    !is.numeric(chisq) || length(chisq) != length(marker_ids) ||
+      any(!is.finite(chisq) | chisq < 0)
+  ) {
+    stop("GWAS permutation chisq must be nonnegative, one per marker.", call. = FALSE)
+  }
+  p <- raw[["genome_wide_p_values"]]
+  if (
+    !is.numeric(p) || length(p) != length(marker_ids) ||
+      any(!is.finite(p) | p <= 0 | p > 1) ||
+      any(p != round(p * (1 + n_permutations)) / (1 + n_permutations))
+  ) {
+    stop(
+      "GWAS genome_wide_p_values must contain one add-one p-value per marker.",
+      call. = FALSE
+    )
+  }
   list(
-    calibration_method = raw$calibration_method %||% "permutation_addone",
+    calibration_method = raw$calibration_method,
     threshold_scale = "lod",
     threshold = (raw$genome_wide_threshold %||% NA_real_) / (2 * log(10)),
-    alpha = raw$alpha %||% 0.05,
+    alpha = raw$alpha,
     empirical_type1 = NA_real_,
-    marker_panel_mode = raw$marker_panel_mode %||% "real_panel",
+    marker_panel_mode = raw$marker_panel_mode,
     scan_method = "single",
-    n_replicates = raw$n_permutations %||% n_permutations,
+    n_replicates = raw$n_permutations,
     seed = seed,
     engine = "HSquared.genome_wide_marker_scan",
     package_version = as.character(utils::packageVersion("hsquared")),
@@ -677,6 +747,9 @@ hs_validate_gwas_markers <- function(markers, payload) {
   if (any(!is.finite(markers))) {
     stop("`markers` must contain only finite dosages.", call. = FALSE)
   }
+  if (any(markers < 0 | markers > 2)) {
+    stop("`markers` must contain dosages in [0, 2].", call. = FALSE)
+  }
   storage.mode(markers) <- "double"
   markers
 }
@@ -691,11 +764,22 @@ hs_gwas_marker_ids <- function(marker_ids, markers) {
         call. = FALSE
       )
     }
-    return(as.character(marker_ids))
+    return(hs_gwas_labels(marker_ids, "marker_ids"))
   }
   labels <- colnames(markers)
   if (is.null(labels) || length(labels) != ncol(markers)) {
     labels <- as.character(seq_len(ncol(markers)))
+  }
+  hs_gwas_labels(labels, "colnames")
+}
+
+hs_gwas_labels <- function(x, field) {
+  if (anyNA(x)) {
+    stop("`", field, "` must not contain missing values.", call. = FALSE)
+  }
+  labels <- as.character(x)
+  if (any(!nzchar(trimws(labels)))) {
+    stop("`", field, "` must not contain empty labels.", call. = FALSE)
   }
   labels
 }
@@ -734,7 +818,7 @@ hs_gwas_marker_groups <- function(marker_groups, markers, method) {
     stop("`marker_groups` must not contain missing labels.", call. = FALSE)
   }
   groups <- as.character(marker_groups)
-  if (any(!nzchar(groups))) {
+  if (any(!nzchar(trimws(groups)))) {
     stop("`marker_groups` must not contain empty labels.", call. = FALSE)
   }
   if (length(unique(groups)) < 2L) {
@@ -747,30 +831,66 @@ hs_gwas_marker_groups <- function(marker_groups, markers, method) {
   groups
 }
 
-hs_normalize_gwas_result <- function(raw, method = "mixed") {
+hs_normalize_gwas_result <- function(raw, method = "mixed", marker_ids = NULL) {
+  # Never let data.frame() recycle a shortened statistic across marker rows.
+  ids <- hs_gwas_labels(raw[["marker_ids"]], "marker_ids")
+  n <- length(ids)
+  if (n == 0L || (!is.null(marker_ids) && !identical(ids, as.character(marker_ids)))) {
+    stop("GWAS marker_ids must match the supplied marker order.", call. = FALSE)
+  }
+  count <- raw[["n_markers"]]
+  if (!is.null(count) && (!is.numeric(count) || !isTRUE(count == n))) {
+    stop("GWAS n_markers must match the marker count.", call. = FALSE)
+  }
+  # Use exact names for the Julia payload and the earlier short bridge names.
+  column <- function(field, alias = NULL, lower = -Inf, upper = Inf) {
+    x <- raw[[field]]
+    if (is.null(x) && !is.null(alias)) {
+      x <- raw[[alias]]
+    }
+    if (!is.numeric(x) || length(x) != n || !is.null(dim(x)) || any(!is.finite(x))) {
+      stop("GWAS ", field, " needs one finite value per marker.", call. = FALSE)
+    }
+    if (any(x < lower | x > upper)) {
+      stop("GWAS ", field, " contains out-of-range marker values.", call. = FALSE)
+    }
+    as.numeric(x)
+  }
+  se <- column("standard_errors")
+  if (any(se <= 0)) {
+    stop("GWAS standard_errors must be positive for every marker.", call. = FALSE)
+  }
   out <- data.frame(
-    marker = as.character(raw$marker_ids),
-    effect = as.numeric(raw$effects),
-    se = as.numeric(raw$standard_errors),
-    z = as.numeric(raw$z_scores),
-    chisq = as.numeric(raw$chisq),
-    p_value = as.numeric(raw$p_values),
-    bonferroni_p = as.numeric(raw$bonferroni),
-    bh_qvalue = as.numeric(raw$bh),
-    lod = as.numeric(raw$lod),
+    marker = ids,
+    effect = column("effects"),
+    se = se,
+    z = column("z_scores"),
+    chisq = column("chisq", lower = 0),
+    p_value = column("p_values", lower = 0, upper = 1),
+    bonferroni_p = column("bonferroni_p_values", "bonferroni", 0, 1),
+    bh_qvalue = column("bh_q_values", "bh", 0, 1),
+    lod = column("lod_scores", "lod", lower = 0),
     stringsAsFactors = FALSE
   )
-  if (!is.null(raw$genome_wide_p_values)) {
-    # genome-wide-calibrated add-one p (per marker), from the per-dataset
-    # permutation null; the marker order matches the scan rows.
-    out$genome_wide_p <- as.numeric(raw$genome_wide_p_values)
+  calibration <- hs_validate_gwas_calibration_metadata(
+    raw[["calibration"]],
+    scan_method = method
+  )
+  add_one <- identical(calibration$calibration_method, "permutation_addone")
+  has_p <- !is.null(raw[["genome_wide_p_values"]])
+  if (add_one != has_p || (has_p && method != "single")) {
+    stop(
+      "GWAS genome-wide p-values require matching single-marker add-one calibration.",
+      call. = FALSE
+    )
+  }
+  if (has_p) {
+    out$genome_wide_p <- column(
+      "genome_wide_p_values", lower = 1 / (1 + calibration$n_replicates), upper = 1
+    )
   }
   class(out) <- c("hs_gwas", "data.frame")
   attr(out, "scan_method") <- method
-  calibration <- hs_validate_gwas_calibration_metadata(
-    raw$calibration %||% NULL,
-    scan_method = method
-  )
   if (!is.null(calibration)) {
     attr(out, "calibration") <- calibration
   }
