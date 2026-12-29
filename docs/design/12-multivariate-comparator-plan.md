@@ -1,9 +1,9 @@
 # Multivariate Comparator Plan
 
-Status: design and scout evidence, one Mrode-style published target, one
-full-unstructured `sommer` REML comparator, and one `MCMCglmm` Bayesian
-agreement probe. This note does not promote the multivariate row beyond
-`partial`.
+This plan records the original comparator requirements. For the current
+scope of the two-trait unstructured model, see `validation_status()` and the
+[promotion review](33-v4-multivariate-promotion-gate-review.md). The Bayesian
+comparison below does not change that scope.
 
 ## Purpose
 
@@ -161,21 +161,38 @@ MCMCglmm::MCMCglmm(
 )
 ```
 
-Recorded 2026-06-21 result:
+The 2026-12-29 rerun used the original seed (20260621), R 4.6.2, MCMCglmm
+2.36 and coda 0.19-4.1. It retained 1,000 draws. The minimum effective sample
+size was 777.4 for covariance entries and 867.4 for fixed and animal effects.
+MCMCglmm warns that some animals appear as both dams and sires in this
+synthetic pedigree. The two fits used the same parent assignments.
 
-- 1000 posterior samples; minimum VCV effective sample size 777.4 and minimum
-  solution effective sample size 867.4.
-- The serialized Julia target is inside the 95% HPD intervals for all 8
-  covariance elements, all 4 fixed effects, and both per-trait h2 values.
-- Posterior-mean h2 is 0.6771 / 0.7236 versus target 0.6964 / 0.7489.
-- Posterior-mean EBV correlations with the target are > 0.9997 for both traits.
-- Posterior-mean covariance differences (`max |dG0| = 0.0385`,
-  `max |dR0| = 0.00647`) are reported as MCMC posterior-summary differences,
-  not REML equality tolerances.
+| Quantity | Julia REML | Posterior mean | 95% highest posterior density interval |
+| --- | ---: | ---: | ---: |
+| Trait 1 h² | 0.6964 | 0.6573 | 0.4516 to 0.8319 |
+| Trait 2 h² | 0.7489 | 0.7008 | 0.5109 to 0.8904 |
+| Genetic correlation | 0.2771 | 0.2455 | -0.2166 to 0.6996 |
+| Residual correlation | 0.0020 | 0.0094 | -0.2451 to 0.2668 |
 
-Claim boundary: this leg is useful independent Bayesian agreement evidence, but
-it is not a same-estimand REML optimizer comparison and does not clear the
-second-comparator blocker.
+For each draw, the script divides genetic variance by the sum of genetic and
+residual variances, then averages these ratios. The earlier values of 0.6771
+and 0.7236 used the mean variances in a single ratio. The intervals already
+used the individual draws. The script now calculates correlations within
+each draw as well.
+
+All eight covariance entries and four fixed effects also fell inside their
+respective intervals. The largest absolute differences in posterior means
+from Julia were 0.0385 for G0 and 0.00647 for R0. Across 20 animals the
+posterior mean breeding values correlated with Julia's estimates at 0.999815
+and 0.999689. These results describe Bayesian agreement.
+
+A separate check uses the pedigree precision from MCMCglmm and the two
+covariance matrices from Julia. Solving the mixed model equations reproduced
+the restricted log likelihood, fixed effects and breeding values within
+1e-8. One expectation-maximisation update changed G0 by at most 7.04e-6 and
+R0 by at most 1.36e-6, below the 1e-4 tolerance for each. The update includes
+uncertainty in the fixed effects. It checks whether the fitted covariances
+are stationary. Neither check supplies a second independent REML fit.
 
 ## Published Mrode Target
 
@@ -238,7 +255,7 @@ Each manual run must record:
 - any dropped records or missing-cell policy;
 - whether the result supports a public wording change.
 
-## Promotion Rule
+## Original promotion rule (historical)
 
 Rose/Fisher/Curie promotion remains blocked until the twin-owned covered gate
 accepts the recovery scope and another independent same-estimand comparator is
