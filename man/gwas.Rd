@@ -31,13 +31,13 @@ neither variance, so it works on such a fit and gives the same scan as the
 animal-only fit. Direct-maternal and random-regression fits are refused by
 every method.}
 
-\item{markers}{A numeric matrix of marker dosages with one row per animal in
+\item{markers}{A numeric matrix of marker dosages from 0 to 2 with one row per animal in
 the fit's pedigree and one column per marker. Row names are required and
 must match the fit's pedigree IDs exactly; they are reordered to the fit's
 normalized pedigree.}
 
-\item{marker_ids}{Optional marker names; defaults to the \code{markers} column
-names, then to sequential ids.}
+\item{marker_ids}{Optional marker names. Defaults to the \code{markers} column
+names, then to sequential IDs. Names must be present and nonblank.}
 
 \item{method}{\code{"mixed"} (default) for the relatedness-corrected mixed-model
 (GLS) scan with one whole-pedigree relationship correction across all
