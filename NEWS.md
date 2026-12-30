@@ -1,5 +1,11 @@
 # hsquared (development version)
 
+* Fixed #23: `gwas()` mixed and LOCO post-fit scans rescale internally and centre
+  covariates when the model has an intercept, matching the Julia engine; `?gwas`
+  documents dosage and label checks. The bridge rejects incomplete rows and
+  mismatched permutation results. Effects, standard errors, Wald and LOD scores,
+  and adjusted p-values match Julia on the parity panel.
+
 * Fixed: `gwas()` with one marker. With `genome_wide = TRUE` or
   `method = "mixed"` it stopped with an error about marker names, and with plain
   `method = "single"` it showed only the first letter of the name. The numbers of
