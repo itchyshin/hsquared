@@ -249,6 +249,14 @@ reference:
       - repeatability_interval
       - common_env_proportion_interval
       - inference_blocks
+  - title: Calibrated likelihood (experimental)
+    desc: >
+      Test a grid of values for additive variance, narrow-sense heritability
+      or genetic correlation in Gaussian pedigree models. These opt-in
+      functions report unresolved values. Coverage remains under study.
+    contents:
+      - calibrated_confset
+      - calibrated_correlation_set
   - title: Multivariate (experimental)
     desc: >
       Outputs of the opt-in `multivariate` and `metafounder` targets.
