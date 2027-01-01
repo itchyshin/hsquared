@@ -4610,8 +4610,11 @@ hs_fit_julia_random_regression_payload <- function(
   iterations <- hs_validate_iterations(iterations)
   order <- as.integer(rr$order)
 
+  # #299: Nelder-Mead's absolute first step at a zero off-diagonal can
+  # stall on large responses. Optimize and check convergence at unit SD.
+  response <- hs_rr_dispatch_response(payload)
   hs_julia_setup(project)
-  JuliaCall::julia_assign("hsq_y", payload$y)
+  JuliaCall::julia_assign("hsq_y", response$y)
   JuliaCall::julia_assign("hsq_X", payload$X)
   hs_julia_assign_sparse_csc("hsq_Z", payload$Z)
   JuliaCall::julia_assign("hsq_id", payload$pedigree$id)
@@ -4623,12 +4626,6 @@ hs_fit_julia_random_regression_payload <- function(
   JuliaCall::julia_assign("hsq_age", as.numeric(rr$values))
   JuliaCall::julia_assign("hsq_order", order)
   JuliaCall::julia_assign("hsq_iterations", iterations)
-  # hsquared#299: the engine's Nelder-Mead log-Cholesky start has an absolute
-  # first step on the zero off-diagonal, so a response far from unit scale
-  # stalls short of the REML optimum with K_g[1, 2] stuck at 0. REML is
-  # scale-equivariant: fit y / sd(y), then map K_g, sigma_e2, beta, the
-  # coefficient BLUPs and the REML log-likelihood back to the original units.
-  JuliaCall::julia_assign("hsq_y_scale", hs_rr_response_scale(payload$y))
   hs_julia_fit(
     JuliaCall::julia_command(paste(
       hs_julia_bridge_errors_reset,
@@ -4639,19 +4636,14 @@ hs_fit_julia_random_regression_payload <- function(
       # Kirkpatrick/Meyer/Schaeffer normalized Legendre on standardized t).
       "hsq_Phi = HSquared.legendre_design(",
       "HSquared.standardize_covariate(hsq_age), hsq_order);",
-      "hsq_fit0 = HSquared.fit_random_regression_reml(",
-      "hsq_y ./ hsq_y_scale, hsq_X, hsq_Phi, hsq_Z, hsq_Ainv;",
-      "iterations = hsq_iterations, ids = hsq_ped.ids);",
-      "hsq_fit = merge(hsq_fit0, (",
-      "variance_components = (",
-      "K_g = hsq_fit0.variance_components.K_g .* hsq_y_scale^2,",
-      "sigma_e2 = hsq_fit0.variance_components.sigma_e2 * hsq_y_scale^2),",
-      "beta = hsq_fit0.beta .* hsq_y_scale,",
-      "random_coefficients = (",
-      "ids = hsq_fit0.random_coefficients.ids,",
-      "values = hsq_fit0.random_coefficients.values .* hsq_y_scale),",
-      "loglik = hsq_fit0.loglik -",
-      "(length(hsq_y) - size(hsq_X, 2)) * log(hsq_y_scale)));",
+      # Use the engine's default half-variance split exactly. Recomputing
+      # var(y / sd(y)) can perturb the starting simplex through roundoff.
+      "import LinearAlgebra;",
+      "hsq_rr_initial = (K_g = LinearAlgebra.Diagonal(fill(0.5, hsq_order)),",
+      "sigma_e2 = 0.5);",
+      "hsq_fit = HSquared.fit_random_regression_reml(",
+      "hsq_y, hsq_X, hsq_Phi, hsq_Z, hsq_Ainv;",
+      "initial = hsq_rr_initial, iterations = hsq_iterations, ids = hsq_ped.ids);",
       "hsq_rr_raw = Dict(",
       "\"K_g\" => Matrix{Float64}(hsq_fit.variance_components.K_g),",
       "\"sigma_e2\" => hsq_fit.variance_components.sigma_e2,",
@@ -4669,7 +4661,7 @@ hs_fit_julia_random_regression_payload <- function(
   hs_julia_attach_random_regression_plot_data()
 
   raw <- JuliaCall::julia_eval("hsq_rr_raw")
-  result <- hs_normalize_random_regression_result(raw, payload)
+  result <- hs_normalize_random_regression_result(raw, payload, response$scale)
   fit <- hs_new_fit(
     spec = list(
       method = "REML",
@@ -4683,14 +4675,32 @@ hs_fit_julia_random_regression_payload <- function(
   hs_julia_surface_bridge_errors(fit)
 }
 
-# Sample sd of the response used to put the random-regression fit on unit
-# scale; 1 (no rescaling) when it is not a finite positive number.
-hs_rr_response_scale <- function(y) {
-  s <- if (length(y) > 1L) stats::sd(y) else NA_real_
-  if (is.finite(s) && s > 0) s else 1
+# SEs have the units of their estimates. Convert only supplied fields:
+# the current RR engine does not estimate K_pe or supply SEs. The public
+# normalizer below still exposes only the supported point estimates.
+hs_rr_restore_units <- function(raw, scale, residual_df) {
+  linear <- c("beta", "coef_values")
+  quadratic <- c("K_g", "K_pe", "sigma_e2")
+  for (key in intersect(c(linear, paste0(linear, "_se")), names(raw))) {
+    raw[[key]] <- raw[[key]] * scale
+  }
+  for (key in intersect(c(quadratic, paste0(quadratic, "_se")), names(raw))) {
+    raw[[key]] <- raw[[key]] * scale^2
+  }
+  # REML is a likelihood on n - p residual contrasts.
+  if (!is.null(raw$loglik)) {
+    raw$loglik <- raw$loglik - residual_df * log(scale)
+  }
+  raw
 }
 
-hs_normalize_random_regression_result <- function(raw, payload) {
+hs_normalize_random_regression_result <- function(
+  raw,
+  payload,
+  response_scale = 1
+) {
+  p <- ncol(payload$X)
+  raw <- hs_rr_restore_units(raw, response_scale, length(payload$y) - p)
   rr <- payload$random_regression %||% payload$metadata$random_regression
   fixed_names <- payload$metadata$fixed_colnames
   ids <- as.character(raw$coef_ids %||% payload$ids)
@@ -4726,7 +4736,6 @@ hs_normalize_random_regression_result <- function(raw, payload) {
   )
 
   converged <- isTRUE(raw$converged)
-  p <- ncol(payload$X)
   n_covariance_parameters <- as.integer(k * (k + 1L) / 2L) + 1L
 
   result <- list(
@@ -4754,6 +4763,7 @@ hs_normalize_random_regression_result <- function(raw, payload) {
     diagnostics = list(
       target = "random_regression",
       variance_components = "estimated_random_regression_reml",
+      response_scale = response_scale,
       optimizer_status = if (converged) "converged" else "not_converged",
       iterations = as.integer(raw$iterations),
       n_coefficients = k,
@@ -4774,7 +4784,7 @@ hs_normalize_random_regression_result <- function(raw, payload) {
     result$loglik <- as.numeric(raw$loglik)
     result$df <- as.integer(p + n_covariance_parameters)
   }
-  result <- hs_attach_random_regression_plot_data(result, raw)
+  result <- hs_attach_random_regression_plot_data(result, raw, response_scale^2)
   result
 }
 
@@ -4826,11 +4836,23 @@ hs_legendre_design <- function(ts, order) {
 # range, mirroring `HSquared.standardize_covariate`
 # (t = 2(a - lower)/(upper - lower) - 1).
 hs_standardize_covariate <- function(a, lower, upper) {
-  2 * (as.numeric(a) - lower) / (upper - lower) - 1
+  # Divide before doubling. As in Julia, halve the endpoints if their
+  # difference overflows even though both endpoints are finite.
+  a <- as.numeric(a)
+  width <- upper - lower
+  if (!is.finite(width)) {
+    return(2 * ((a / 2 - lower / 2) / (upper / 2 - lower / 2)) - 1)
+  }
+  2 * ((a - lower) / width) - 1
 }
 
 hs_unstandardize_covariate <- function(t, lower, upper) {
-  lower + (as.numeric(t) + 1) * (upper - lower) / 2
+  w <- (as.numeric(t) + 1) / 2
+  width <- upper - lower
+  if (!is.finite(width)) {
+    return((1 - w) * lower + w * upper)
+  }
+  lower + w * width
 }
 
 hs_validate_two_effect_initial <- function(initial) {
@@ -6872,7 +6894,7 @@ hs_normalize_rr_covariance_surface_plot_data <- function(pd, rr) {
   )
 }
 
-hs_attach_random_regression_plot_data <- function(result, raw) {
+hs_attach_random_regression_plot_data <- function(result, raw, variance_scale = 1) {
   rr <- result$random_regression
   gvpd <- hs_plot_data_try(
     hs_normalize_rr_genetic_variance_plot_data(
@@ -6881,6 +6903,8 @@ hs_attach_random_regression_plot_data <- function(result, raw) {
     )
   )
   if (!is.null(gvpd)) {
+    gvpd$value <- gvpd$value * variance_scale
+    gvpd$genetic_variance <- gvpd$value
     result$rr_genetic_variance_plot_data <- gvpd
   }
   efpd <- hs_plot_data_try(
@@ -6899,6 +6923,9 @@ hs_attach_random_regression_plot_data <- function(result, raw) {
     )
   )
   if (!is.null(sfpd)) {
+    if (!sfpd$is_correlation) {
+      sfpd$surface <- sfpd$surface * variance_scale
+    }
     result$rr_covariance_surface_plot_data <- sfpd
   }
   result
