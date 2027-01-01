@@ -18,9 +18,9 @@ evidence enough, and is that gate well-designed?
    reproducing the engine's `phase4_multitrait_parity` G0/R0/β/h²/EBV to
    `≤ 8e-5` (recovers the off-diagonal residual the in-suite diagonal check
    cannot) — `data-raw/multivariate-comparator-study.R`.
-2. `MCMCglmm` **Bayesian agreement** (target inside 95% HPD for all 8 covariance
-   elements, 4 fixed effects, both h²; EBV cor > 0.9997) — different estimand
-   class, correctly labelled not-REML.
+2. `MCMCglmm` **Bayesian agreement**. All eight covariance entries, four fixed
+   effects and both h² estimates fell inside the 95% HPD intervals. The EBV
+   correlations were 0.999815 and 0.999689. This comparison uses a Bayesian fit.
 3. 100-replicate cold-start **known-truth recovery** — the **R-lane 420-animal**
    study (all six G0/R0 elements, rg, both h² within bias ± 2·MCSE; 100/100
    converged) — "no detectable bias". (DISTINCT from the Julia 48-seed
