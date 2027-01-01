@@ -31,8 +31,9 @@ eigen_G(object, ...)
 \arguments{
 \item{object}{An \code{hsquared_fit} from the multivariate model.}
 
-\item{direction}{A numeric vector of selection gradients, one per trait. It
-is normalised to unit length internally; only its direction matters.}
+\item{direction}{A numeric vector of selection gradients, one per trait.
+It is normalised to unit length unless \code{normalize = FALSE} in
+\code{variance_along_gradient()}.}
 
 \item{...}{Unused.}
 
@@ -49,7 +50,7 @@ A scalar for the directional metrics; a list for \code{eigen_G()}
 \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}}
 }
 \details{
-These extractors summarise the genetic variance-covariance matrix \code{G} of an
+These extractors summarise the genetic variance-covariance matrix \code{G} of a
 multivariate \code{hsquared_fit} (a \code{cbind()} response; dense and
 validation-scale, capped by \code{max_dense_cells}) through its
 \strong{rotation-invariant} geometry, following Hansen & Houle (2008). They are
@@ -75,8 +76,14 @@ genetic variance available to directional selection along \code{direction}.
 when all other directions are held under stabilising selection (requires a
 positive-definite \code{G}).
 \item \code{autonomy(fit, direction)} is \code{conditional_evolvability / evolvability}
-in \verb{[0, 1]} (requires a positive-definite \code{G}).
+in \verb{(0, 1]} (requires a positive-definite \code{G}).
 }
+
+The checks on \code{G} account for differences in trait units. A trait with
+zero variance must have zero covariance with every other trait. The two
+metrics that use the inverse of \code{G} also require the ratio of largest to
+smallest eigenvalue to be at most \code{1 / sqrt(.Machine$double.eps)}, as in
+HSquared.jl. Above this limit, rounding errors can dominate the result.
 
 These are computed in R from the fitted \code{genetic_covariance(fit)} and match
 the engine's \code{evolvability.jl} definitions (verified by a skip-guarded live

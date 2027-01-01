@@ -27,11 +27,20 @@ hs_read_blupf90_multivariate_summary <- function(path) {
 
   out <- utils::read.csv(
     path,
-    stringsAsFactors = FALSE,
+    # Keep FALSE/TRUE and other nonnumeric text from becoming 0/1.
+    colClasses = "character",
     check.names = FALSE,
     na.strings = c("", "NA")
   )
   required_columns <- hs_blupf90_summary_required_columns()
+  duplicates <- intersect(names(out)[duplicated(names(out))], required_columns)
+  if (length(duplicates)) {
+    stop(
+      "BLUPF90 summary has duplicate required columns: ",
+      paste(duplicates, collapse = ", "),
+      call. = FALSE
+    )
+  }
   missing_columns <- setdiff(required_columns, names(out))
   if (length(missing_columns) > 0L) {
     stop(
@@ -74,7 +83,10 @@ hs_validate_blupf90_multivariate_summary <- function(
       call. = FALSE
     )
   }
-  if (!is.character(required_quantities) || any(!nzchar(required_quantities))) {
+  if (
+    !is.character(required_quantities) || !length(required_quantities) ||
+      anyNA(required_quantities) || any(!nzchar(trimws(required_quantities)))
+  ) {
     stop(
       "`required_quantities` must be non-empty quantity labels.",
       call. = FALSE
@@ -87,12 +99,38 @@ hs_validate_blupf90_multivariate_summary <- function(
   failed_quantities <- x$quantity[x$verdict %in% c("fail", "failed")]
   review_quantities <- x$quantity[x$verdict %in% c("review", "unclear")]
 
+  # Optional rows (e.g. EBV correlations) can use different comparison rules.
+  required <- x$quantity %in% required_quantities
+  duplicates <- unique(x$quantity[required & duplicated(x$quantity)])
+  pass <- x[required & x$verdict == "pass", , drop = FALSE]
+  delta <- pass$estimate - pass$target
+  valid <- is.finite(delta) & is.finite(pass$difference) &
+    is.finite(pass$tolerance) & pass$tolerance >= 0
+
+  # Reports can give estimate - target or its absolute value. write.csv
+  # rounds the three numbers independently to 15 significant digits. Their
+  # combined rounding error can reach 2e-14 times the larger input.
+  scale <- pmax(abs(pass$estimate), abs(pass$target))
+  roundoff <- 2e-14 * scale
+  expected <- ifelse(pass$difference < 0, delta, abs(delta))
+  inconsistent <- valid & abs(pass$difference - expected) > roundoff
+  # Cap slack relative to the declared tolerance. Zero stays exact.
+  slack <- pmin(roundoff, sqrt(.Machine$double.eps) * pass$tolerance)
+  outside <- valid &
+    pmax(abs(delta), abs(pass$difference)) - pass$tolerance > slack
+
   out <- list(
     ok = length(missing_quantities) == 0L &&
+      length(duplicates) == 0L &&
+      all(valid) && !any(inconsistent) && !any(outside) &&
       length(failed_quantities) == 0L &&
       length(review_quantities) == 0L &&
       length(bad_verdict_values) == 0L,
     missing_quantities = missing_quantities,
+    duplicate_quantities = duplicates,
+    invalid_numeric_quantities = pass$quantity[!valid],
+    inconsistent_difference_quantities = pass$quantity[inconsistent],
+    out_of_tolerance_quantities = pass$quantity[outside],
     failed_quantities = failed_quantities,
     review_quantities = review_quantities,
     bad_verdict_values = bad_verdict_values,

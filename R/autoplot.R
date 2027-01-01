@@ -604,9 +604,11 @@ hs_autoplot_g_geometry <- function(object, ...) {
     ev <- as.numeric(eg$values)
   }
   if (is.null(ve) || length(ve) != length(ev)) {
-    total <- sum(ev)
-    ve <- if (is.finite(total) && total > 0) {
-      ev / total
+    # As in genetic_pca_plot_data, avoid overflowing the sum of finite axes.
+    peak <- max(ev)
+    ve <- if (is.finite(peak) && peak > 0 && all(ev >= 0)) {
+      scaled <- ev / peak
+      scaled / sum(scaled)
     } else {
       rep(NA_real_, length(ev))
     }
