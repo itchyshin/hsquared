@@ -35,8 +35,8 @@ qtl_scan(position, genotype_probs = NULL, ...)
 \arguments{
 \item{formula}{A random-effect expression such as \code{1 | id}.}
 
-\item{G, Ginv, H, Hinv}{Relationship or precision matrices for future genomic
-and single-step models.}
+\item{G, Ginv, H, Hinv}{Supply a precision matrix as \code{Ginv} for genomic
+models or \code{Hinv} for single-step models. \code{G} and \code{H} are reserved.}
 
 \item{markers}{An individual-by-marker numeric dosage matrix with rows named
 by genotyped ID. Entries must be the biallelic allele count \code{0}/\code{1}/\code{2}
@@ -56,12 +56,11 @@ single-step \code{H^-1} \emph{construction} path
 (\code{single_step(1 | id, pedigree = ped, markers = M)}), in place of a
 precomputed \code{Hinv}.}
 
-\item{group}{Animal-to-metafounder group labels for the future \code{H^Gamma}
-single-step path; must be supplied together with \code{Gamma}.}
+\item{group}{Animal-to-metafounder group labels for the experimental
+\code{H^Gamma} single-step path. Supply these together with \code{Gamma}.}
 
-\item{Gamma}{A supplied metafounder relationship matrix for the future
-\code{H^Gamma} single-step path; supplied, not estimated, and must be supplied
-together with \code{group}.}
+\item{Gamma}{Metafounder relationship matrix for the \code{H^Gamma} path.
+Supply this matrix together with \code{group}. The fit holds it fixed.}
 
 \item{tau, omega, blend_weight, ridge}{Single-step construction tuning knobs
 (Aguilar et al. 2010); defaults \code{tau = omega = 1}, \code{blend_weight = ridge = 0}.}
@@ -95,14 +94,16 @@ The reported genomic coefficient is \code{sigma_g2 / (sigma_g2 + sigma_e2)} on
 the declared relationship scale, not generally an average marginal
 phenotypic-variance fraction or pedigree/population heritability.
 For \code{genomic(1 | id, markers = M)}, the engine fits the ridged kernel
-\verb{K = G + 0.01 I}. Genomic variance and the REML log-likelihood match the
-unridged VanRaden \code{G} model; the reported \code{residual} is the residual of
-\code{K}, equal to the residual on \code{G} minus \code{0.01 * sigma_g2}. The ratio
-therefore differs from the textbook GREML ratio on \code{G}. To compare
-residual variance with other software, add \code{0.01 * sigma_g2} back. The
-marker-built ridge is fixed at \code{0.01}; \code{genomic()} has no \code{ridge}
-argument (\code{ridge} exists only on \code{single_step()}). A supplied \code{Ginv} is
-used as given.
+\verb{K = G + 0.01 I}. With one record per animal, add \code{0.01 * sigma_g2}
+to the reported \code{residual} to express the same covariance on the
+unridged VanRaden \code{G} scale. The two fits share the same REML optimum
+only if the residual on \code{G} can absorb that subtraction without going
+negative. The variance ratios generally differ.
+
+With repeated records, the ridge also changes the covariance between
+records of the same animal. An adjustment to the residual alone cannot
+undo that change. The marker-built ridge is fixed at \code{0.01}.
+\code{genomic()} has no \code{ridge} argument. A supplied \code{Ginv} is used as given.
 
 A \code{target = "genomic"} fit records digests of its relationship in
 \code{fit$result$relationship_provenance}. For a marker fit,

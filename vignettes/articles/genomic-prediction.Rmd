@@ -187,12 +187,13 @@ computers when the matrices agree to rounding.
 genomic variance-component ratio on the declared relationship scale. It is not
 generally an average marginal phenotypic-variance fraction and is not
 pedigree-, founder-base-, population-, or universal narrow-sense heritability.
-The fitted `residual` is the residual variance of the model with kernel
-`G + 0.01 I`; it equals the residual variance on `G` minus `0.01 * sigma_g2`.
-Genomic variance and the REML log-likelihood are unchanged relative to an
-unridged `G` fit. To compare `residual` with GCTA / sommer / rrBLUP on `G`,
-add `0.01 * sigma_g2` back. The marker-built ridge is fixed; `genomic()` has
-no `ridge` argument.
+The fitted `residual` uses the kernel `G + 0.01 I`. With one record per
+animal, add `0.01 * sigma_g2` to express it on the unridged `G` scale.
+The genomic variance and REML log-likelihood agree at the optimum if the
+residual variance from the unridged fit is at least `0.01 * sigma_g2`.
+With repeated records the ridge also changes the covariance between records
+of the same animal, so the residual adjustment alone does not work.
+The marker-built ridge is fixed. `genomic()` has no `ridge` argument.
 
 This is convenient for small and validation-scale examples. It is not yet a
 production genotype pipeline:

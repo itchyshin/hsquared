@@ -12,14 +12,16 @@
 #' the declared relationship scale, not generally an average marginal
 #' phenotypic-variance fraction or pedigree/population heritability.
 #' For `genomic(1 | id, markers = M)`, the engine fits the ridged kernel
-#' `K = G + 0.01 I`. Genomic variance and the REML log-likelihood match the
-#' unridged VanRaden `G` model; the reported `residual` is the residual of
-#' `K`, equal to the residual on `G` minus `0.01 * sigma_g2`. The ratio
-#' therefore differs from the textbook GREML ratio on `G`. To compare
-#' residual variance with other software, add `0.01 * sigma_g2` back. The
-#' marker-built ridge is fixed at `0.01`; `genomic()` has no `ridge`
-#' argument (`ridge` exists only on `single_step()`). A supplied `Ginv` is
-#' used as given.
+#' `K = G + 0.01 I`. With one record per animal, add `0.01 * sigma_g2`
+#' to the reported `residual` to express the same covariance on the
+#' unridged VanRaden `G` scale. The two fits share the same REML optimum
+#' only if the residual on `G` can absorb that subtraction without going
+#' negative. The variance ratios generally differ.
+#'
+#' With repeated records, the ridge also changes the covariance between
+#' records of the same animal. An adjustment to the residual alone cannot
+#' undo that change. The marker-built ridge is fixed at `0.01`.
+#' `genomic()` has no `ridge` argument. A supplied `Ginv` is used as given.
 #'
 #' A `target = "genomic"` fit records digests of its relationship in
 #' `fit$result$relationship_provenance`. For a marker fit,
@@ -48,8 +50,8 @@
 #' parser rejects with a planned-not-implemented message.
 #'
 #' @param formula A random-effect expression such as `1 | id`.
-#' @param G,Ginv,H,Hinv Relationship or precision matrices for future genomic
-#'   and single-step models.
+#' @param G,Ginv,H,Hinv Supply a precision matrix as `Ginv` for genomic
+#'   models or `Hinv` for single-step models. `G` and `H` are reserved.
 #' @param M A marker or dosage matrix for future marker-effect and scan models.
 #' @param map A marker map for future marker scans.
 #' @param model Planned marker-effect mode.
@@ -84,11 +86,10 @@ genomic <- function(formula, G = NULL, Ginv = NULL, markers = NULL, ...) {
 #'   allele frequencies,
 #'   VanRaden method 1, and ridge `0.01`. For `single_step()`, this is the
 #'   genotyped-subset marker matrix used to construct the genomic relationship.
-#' @param group Animal-to-metafounder group labels for the future `H^Gamma`
-#'   single-step path; must be supplied together with `Gamma`.
-#' @param Gamma A supplied metafounder relationship matrix for the future
-#'   `H^Gamma` single-step path; supplied, not estimated, and must be supplied
-#'   together with `group`.
+#' @param group Animal-to-metafounder group labels for the experimental
+#'   `H^Gamma` single-step path. Supply these together with `Gamma`.
+#' @param Gamma Metafounder relationship matrix for the `H^Gamma` path.
+#'   Supply this matrix together with `group`. The fit holds it fixed.
 #' @param tau,omega,blend_weight,ridge Single-step construction tuning knobs
 #'   (Aguilar et al. 2010); defaults `tau = omega = 1`, `blend_weight = ridge = 0`.
 #' @export
