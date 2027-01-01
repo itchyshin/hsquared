@@ -1,5 +1,19 @@
 # Check Log
 
+## 2027-01-01 gap-closure plan and backlog triage (docs only) [coordinator]
+
+- New `docs/design/58-gap-closure-plan-2027.md`. Sources: three read-only
+  subagent audits run today (Rose: capability against the ASReml-replacement
+  goal; Florence: visualisation layer; Shannon: all open issues and PRs in both
+  repos, via `gh` reads only). Spot-checked by hand: ordinal is covered in the
+  engine and absent from R; no multinomial family in either repo; the R
+  non-Gaussian path is intercept-only.
+- Nothing was closed, merged, labelled or commented on by the triage.
+- `bash tools/preamble_cap.sh`: OK. No package checks run; no R code changed on
+  `main`. `public_covered_count` stays 7.
+- hsquared#399 prototype evidence is on its branch:
+  `check-log.d/2027-01-01-spectral-genomic-399.md` (draft #439).
+
 ## 2027-01-01 hsquared#399 stage timings (measurement only) [R]
 
 - `Rscript dev-test/genomic-sim/profile-spectral-399.R` on the seed-1 panel
