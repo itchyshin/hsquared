@@ -1,5 +1,20 @@
 # Check Log
 
+## 2027-01-01 hsquared#399 stage timings (measurement only) [R]
+
+- `Rscript dev-test/genomic-sim/profile-spectral-399.R` on the seed-1 panel
+  (2,000 animals, 10,000 markers), Julia 1.13.0, 1 Julia thread, 8 BLAS threads,
+  macOS arm64, twin at `bfb23d5b7`. Medians of three warm runs; output saved in
+  `dev-test/genomic-sim/profile-spectral-399-log.txt`.
+- Whole R call, `se_method = "ai"`: 13.24 s. Boundary-certified fit (current
+  route): 7.81 s. Plain dense AI-REML: 5.32 s. Spectral fit: 0.71 s.
+  Construction 1.25 s, result payload 1.20 s, marker transfer 0.54 s, R
+  validation 0.33 s, SEs 0.14 s.
+- Spectral against the current route: variances agree to 4e-8, log-likelihood
+  differs by 8.6e-12, fit is interior. h2 0.3659, AI SE 0.03452651.
+- Exploratory timing on one data set and one machine. No code path, default or
+  status changed; `public_covered_count` stays 7.
+
 ## 2027-01-01 live suite on Szymek's machine; board rows for #399 [R]
 
 - `HSQUARED_JULIA_PROJECT=<HSquared.jl at bfb23d5b7> HSQUARED_REQUIRE_BRIDGE=true Rscript tools/check_skips.R`
