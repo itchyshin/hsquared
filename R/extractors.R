@@ -29,6 +29,47 @@ variance_components.hsquared_fit <- function(object, ...) {
   hs_fit_result(object, "variance_components", "variance components")
 }
 
+#' Variances and standard deviations of model components
+#'
+#' `VarCorr()` reports one row per variance in [variance_components()].
+#' For multivariate fits, the trait column identifies each variance.
+#' Use [variance_components()] for the direct-maternal covariance, which
+#' has no corresponding standard deviation.
+#'
+#' @param x A fitted model. For printing, the result of `VarCorr()`.
+#' @param ... Additional arguments for methods or [print.data.frame()].
+#' @param row.names Show row names when printing the table.
+#' @return An `hs_varcorr` data frame with `component`, `variance` and `sd`
+#'   columns, plus trait or scale labels when present. The variance retains
+#'   its original value. The SD is `sqrt(pmax(variance, 0))`.
+#'   Printing returns the table invisibly.
+#' @examples
+#' \dontrun{
+#' fit <- hsquared(y ~ animal(1 | id, pedigree = ped), data = dat)
+#' VarCorr(fit)
+#' }
+#' @export
+VarCorr <- function(x, ...) {
+  UseMethod("VarCorr")
+}
+
+#' @rdname VarCorr
+#' @export
+VarCorr.hsquared_fit <- function(x, ...) {
+  vc <- variance_components(x)
+  vc <- vc[vc$component != "covariance", , drop = FALSE]
+  names(vc)[names(vc) == "estimate"] <- "variance"
+  vc$sd <- sqrt(pmax(vc$variance, 0))
+  structure(vc, class = c("hs_varcorr", "data.frame"))
+}
+
+#' @rdname VarCorr
+#' @export
+print.hs_varcorr <- function(x, ..., row.names = FALSE) {
+  print.data.frame(x, ..., row.names = row.names)
+  invisible(x)
+}
+
 #' Extract heritability estimates
 #'
 #' `r lifecycle::badge("experimental")`
@@ -2510,14 +2551,58 @@ logLik.hsquared_fit <- function(object, ...) {
 
 #' @export
 AIC.hsquared_fit <- function(object, ..., k = 2) {
-  others <- list(...)
+  hs_information_criterion(object, list(...), "AIC", k)
+}
+
+#' Extract model information from an hsquared fit
+#'
+#' `BIC()` applies the same checks as [stats::AIC()] for these fits. Models
+#' must have the same responses, fixed-effect design, family, method,
+#' marginal method and likelihood convention. Each fit must have a
+#' comparable likelihood. `BIC()`, `deviance()` and `df.residual()` inherit
+#' the restrictions of [stats::logLik()], including the exclusions for
+#' failed fits, stochastic likelihoods and genetic GLLVMs.
+#'
+#' @param object,x An `hsquared_fit` object.
+#' @param ... For `BIC()`, additional fits to compare. Otherwise unused.
+#' @return
+#' * `BIC()` returns `-2 * logLik + log(nobs) * df` for one fit or a data
+#'   frame with columns `df` and `BIC` for several fits.
+#' * `deviance()` returns minus twice the recorded log-likelihood.
+#' * `df.residual()` subtracts the parameter count recorded by `logLik()`
+#'   from `nobs()` and returns an integer, or `NA` if that count is unknown.
+#' * `sigma()` returns the residual standard deviation for a converged
+#'   univariate Gaussian fit.
+#' * `formula()` returns the stored formula, including random terms. It
+#'   errors if the fit kept neither the formula nor a literal formula in
+#'   its call. The default Julia fitting path currently omits both.
+#' * `model.matrix()` returns the fixed-effect design matrix used in the fit.
+#' @examples
+#' \dontrun{
+#' fit <- hsquared(y ~ age + animal(1 | id, pedigree = ped), data = dat)
+#' BIC(fit)
+#' deviance(fit)
+#' df.residual(fit)
+#' sigma(fit)
+#' if (!is.null(fit$spec$formula)) formula(fit)
+#' model.matrix(fit)
+#' }
+#' @name fit_extractors
+#' @importFrom stats BIC deviance df.residual formula model.matrix sigma
+#' @export
+BIC.hsquared_fit <- function(object, ...) {
+  hs_information_criterion(object, list(...), "BIC")
+}
+
+hs_information_criterion <- function(object, others, criterion, k = NULL) {
   fits <- c(list(object), others)
   if (
     length(others) > 0L &&
       !all(vapply(others, inherits, logical(1), "hsquared_fit"))
   ) {
     stop(
-      "AIC comparison through `hsquared_fit` requires every model to be an ",
+      criterion,
+      " comparison through `hsquared_fit` requires every model to be an ",
       "`hsquared_fit` object with a checked likelihood convention.",
       call. = FALSE
     )
@@ -2528,7 +2613,8 @@ AIC.hsquared_fit <- function(object, ..., k = 2) {
       identical(fit$result$diagnostics$loglik_comparable_across_routes, FALSE)
     ) {
       stop(
-        "AIC is unavailable for this fit: its log-likelihood convention is ",
+        criterion,
+        " is unavailable for this fit: its log-likelihood convention is ",
         "not comparable across routes. Inspect fit_diagnostics() for the ",
         "constant and method.",
         call. = FALSE
@@ -2561,20 +2647,100 @@ AIC.hsquared_fit <- function(object, ..., k = 2) {
     )
     if (!all(same_contract)) {
       stop(
-        "AIC comparison requires matching data, fixed-effect design, ",
+        criterion,
+        " comparison requires matching data, fixed-effect design, ",
         "family, method, marginal method, and likelihood convention.",
         call. = FALSE
       )
     }
-    df <- vapply(likelihoods, function(ll) attr(ll, "df"), numeric(1))
-    value <- vapply(likelihoods, as.numeric, numeric(1))
-    return(data.frame(
-      df = df,
-      AIC = -2 * value + k * df,
-      row.names = paste0("model", seq_along(fits))
-    ))
   }
-  stats::AIC(likelihoods[[1L]], k = k)
+  if (length(fits) == 1L && criterion == "AIC") {
+    return(stats::AIC(likelihoods[[1L]], k = k))
+  }
+  if (criterion == "BIC") {
+    k <- log(vapply(fits, stats::nobs, numeric(1)))
+  }
+  df <- vapply(likelihoods, function(ll) attr(ll, "df"), numeric(1))
+  value <- -2 * vapply(likelihoods, as.numeric, numeric(1)) + k * df
+  if (length(fits) == 1L) {
+    return(value)
+  }
+  out <- data.frame(df = df, row.names = paste0("model", seq_along(fits)))
+  out[[criterion]] <- value
+  out
+}
+
+#' @rdname fit_extractors
+#' @export
+deviance.hsquared_fit <- function(object, ...) {
+  -2 * as.numeric(stats::logLik(object))
+}
+
+#' @rdname fit_extractors
+#' @export
+df.residual.hsquared_fit <- function(object, ...) {
+  df <- attr(stats::logLik(object), "df")
+  if (!is.finite(df)) {
+    return(NA_integer_)
+  }
+  as.integer(stats::nobs(object) - df)
+}
+
+#' @rdname fit_extractors
+#' @export
+sigma.hsquared_fit <- function(object, ...) {
+  if (hs_fit_is_multivariate(object)) {
+    stop(
+      "`sigma()` is undefined for multivariate fits. Use `residual_covariance()`.",
+      call. = FALSE
+    )
+  }
+  family <- object$spec$family
+  if (is.list(family)) {
+    family <- family$family
+  }
+  if (!identical(family, "gaussian")) {
+    stop("`sigma()` requires a univariate Gaussian fit.", call. = FALSE)
+  }
+  if (!isTRUE(object$result$converged) || hs_fit_not_converged(object)) {
+    stop("`sigma()` requires a converged fit.", call. = FALSE)
+  }
+  vc <- object$result$variance_components
+  ve <- vc$estimate[vc$component == "residual"]
+  if (!is.numeric(ve) || length(ve) != 1L || !is.finite(ve) || ve < 0) {
+    stop(
+      "`sigma()` requires one finite, nonnegative residual variance.",
+      call. = FALSE
+    )
+  }
+  hs_warn_if_unusable_fit(object, what = "residual standard deviation")
+  sqrt(ve)
+}
+
+#' @rdname fit_extractors
+#' @export
+formula.hsquared_fit <- function(x, ...) {
+  f <- x$spec$formula
+  if (is.null(f) && is.call(x$call) && length(x$call) >= 2L) {
+    arg <- x$call[["formula"]] %||% x$call[[2L]]
+    if (is.call(arg) && identical(arg[[1L]], as.name("~"))) {
+      f <- arg
+    }
+  }
+  if (is.null(f)) {
+    stop("This fit did not retain the model formula.", call. = FALSE)
+  }
+  stats::as.formula(f, env = parent.frame())
+}
+
+#' @rdname fit_extractors
+#' @export
+model.matrix.hsquared_fit <- function(object, ...) {
+  X <- object$payload[["X"]]
+  if (is.null(X)) {
+    stop("This fit does not contain a fixed-effect design matrix.", call. = FALSE)
+  }
+  X
 }
 
 #' Block unsupported likelihood-inference helpers
