@@ -1,0 +1,40 @@
+Threads: 1  BLAS: 8  n = 2000  markers = 10000  reps = 5 
+
+== whole R hsquared() call
+default route (AI-REML + profile cross-check)                  median  12.48 s  (12.47, 12.69, 12.53, 12.42, 12.48)
+switch: solver = :spectral in the wrapper (#548/#439)          median   7.37 s  (7.65, 7.36, 7.37, 7.37, 7.46)
+
+== fit stage only, in Julia
+wrapper, default (AI-REML + profile)                           median   7.64 s  (7.65, 7.60, 7.46, 7.65, 7.64)
+wrapper, solver = :spectral (#548)                             median   2.61 s  (2.61, 2.60, 2.72, 2.67, 2.58)
+existing _fit_genomic_spectral_reml (#453, no checks)          median   0.63 s  (0.63, 0.68, 0.61, 0.73, 0.63)
+#531 fit_genomic_spectral_reml(y, X, K) incl. SEs and BLUPs    median   0.90 s  (0.91, 0.84, 0.91, 0.77, 0.90)
+#421 candidate = precheck + profile + #453 + checks (emulated) median   3.35 s  (3.44, 3.37, 3.26, 3.32, 3.35)
+
+== pieces of the wrapper's spectral path
+precheck (Cholesky of Q, Q*K check, fingerprints)              median   0.34 s  (0.35, 0.29, 0.34, 0.29, 0.35)
+profile (K = Q \ I, eigen, grid, Brent, endpoint derivatives)  median   0.70 s  (0.69, 0.69, 0.70, 0.81, 0.75)
+finite-difference gradient check (4 dense likelihoods)         median   1.28 s  (1.34, 1.30, 1.28, 1.18, 1.26)
+one sparse_reml_loglik evaluation                              median   0.29 s  (0.29, 0.29, 0.35, 0.29, 0.29)
+#531 contrasts (QR + eigen) plus analytic score at the optimum   median   0.78 s  (0.93, 0.79, 0.75, 0.78, 0.73)
+
+== post-fit, per design
+result_payload (PEV, reliabilities) on the wrapper fit         median   1.14 s  (1.14, 1.15, 1.14, 1.09, 1.14)
+variance_component_standard_errors on the wrapper fit          median   0.14 s  (0.14, 0.14, 0.09, 0.14, 0.09)
+
+== agreement with the default wrapper fit
+switch (#548)                |dVa| 2.49e-08  |dVe| 1.51e-08  |dloglik| 2.73e-12
+#453 solver                  |dVa| 3.68e-08  |dVe| 2.23e-08  |dloglik| 8.64e-12
+#531 solver                  |dVa| 3.65e-13  |dVe| 2.20e-13  |dloglik| 1.36e-12
+SE(Va), SE(Ve), AI:       wrapper 0.04044538 0.03049117 | #531 0.04044538 0.03049117
+SE(Va), SE(Ve), observed: wrapper 0.04034111 0.03044033 | #531 0.04034114 0.03044034
+SE(h2) #531: AI 0.03452651  observed 0.03443019
+max |BLUP diff| #531 vs wrapper: 8.899548e-13 
+#531 status: spectral_converged  converged: TRUE 
+
+== hsquared#421 harness, run from a worktree of its branch
+status: matched matched matched matched matched 
+mismatches:  
+#421 reference (public route)  median  12.62 s  (12.45, 12.60, 12.62, 12.64, 12.64)
+#421 spectral candidate        median   8.08 s  (7.97, 8.20, 8.08, 8.07, 8.08)
+Threads: 1  BLAS: 8 

@@ -27,3 +27,28 @@ Branch `claude/spectral-genomic-bridge-399`, against HSquared.jl
   claim changed; `public_covered_count` stays 7.
 - Overlaps draft #421 (`R/genomic-spectral.R`), found after the prototype was
   written. The owners choose between the two designs.
+
+## 2027-01-02 three designs on one host
+
+Engine: a scratch worktree with HSquared.jl#548 and #531 merged (not pushed).
+Scripts and output: `dev-test/genomic-sim/three-designs-399*.R`,
+`three-designs-399-log.txt`. Seed-1 panel, medians of five warm runs, 8 BLAS
+threads.
+
+- Fit stage in Julia: current wrapper 7.64 s; switch (#548) 2.61 s; #421
+  candidate, emulated from its steps, 3.35 s; #531 `fit_genomic_spectral_reml`
+  0.90 s including SEs and BLUPs but no boundary record or provenance check;
+  existing #453 solver without checks 0.63 s.
+- Whole R call: default 12.48 s; switch 7.37 s; #421's own harness candidate
+  8.08 s (five runs, all `matched`, no mismatches).
+- Inside the switch: precheck 0.34 s, profile 0.70 s, finite-difference gradient
+  check 1.28 s, final likelihood 0.29 s.
+- Against the default wrapper fit: switch |dVa| 2.5e-8, |dloglik| 2.7e-12; #531
+  |dVa| 3.7e-13, |dloglik| 1.4e-12, BLUPs 9e-13, SEs equal to eight digits under
+  both information choices.
+- `test/test_w41_issue_399_spectral_genomic_reml.jl` (#531): 139/139 here.
+- Live R suite with `options(hsquared.genomic_solver = "spectral")` forced through
+  `R_PROFILE_USER`: 7,207 expectations, 0 failures, 0 errors, 8 allowed skips.
+  The option was confirmed active; the number of fits that actually took the
+  spectral path in that run was not counted.
+- One data set, one machine. Nothing here changes a default.
