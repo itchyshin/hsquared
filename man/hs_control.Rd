@@ -34,11 +34,16 @@ the advanced opt-in bridge with explicit \code{target} control.}
 \item{save}{Planned fitted-object storage mode. One of \code{"minimal"},
 \code{"full"}, or \code{"tiny"}.}
 
-\item{engine_control}{A named list for engine-specific controls. The current
+\item{engine_control}{A named list for engine-specific controls. Give each
+control once. Names in \code{initial} and \code{variance_components} must also be
+unique, except that \code{multi_effect} reads starts by position. For
+supplied variances, give one numeric value per component,
+in either order. Use \code{sigma_e2} with \code{sigma_a2} for Henderson and
+metafounder fits, or with \code{sigma_g2} for SNP-BLUP. The current
 experimental Julia bridge recognizes \code{julia_project}, \code{initial},
 \code{iterations}, \code{em_warmup}, \code{target}, \code{variance_components}, \code{marginal},
 \code{max_dense_cells}, \code{scale_method}, \code{genetic_structure}, \code{rank},
-\code{experimental_gllvm}, and \code{skip_pev_reliability}.
+\code{experimental_gllvm}, \code{restart_check}, and \code{skip_pev_reliability}.
 \code{julia_project} is honoured by every \code{target}; supplying a key a given
 \code{target} does not honour errors (hsquared#212) rather than being
 silently ignored. Per-target honoured keys (besides \code{julia_project}):
