@@ -9,6 +9,7 @@ hsquared(
   data,
   family = stats::gaussian(),
   REML = TRUE,
+  method = NULL,
   control = hs_control(),
   ...
 )
@@ -27,8 +28,13 @@ Opt-in experimental paths accept \code{poisson()} and \code{binomial()}; the
 bounded genetic GLLVM route accepts three complete Poisson traits. See
 \code{\link[=formula_status]{formula_status()}}.}
 
-\item{REML}{Logical; REML estimation. The default path supports REML only
-(\code{TRUE}). \code{REML = FALSE} (ML) is rejected.}
+\item{REML}{Logical. Use restricted maximum likelihood (\code{TRUE}, the default)
+or maximum likelihood (\code{FALSE}). Fitting and validation support REML only.}
+
+\item{method}{Optional alternative to \code{REML}. Use \code{"REML"} or \code{"ML"}
+(case-insensitive). If you supply both arguments, they must agree.
+Routes with supplied variance components can use the ML label without
+estimating variances by ML.}
 
 \item{control}{An object created by \code{\link[=hs_control]{hs_control()}}.}
 

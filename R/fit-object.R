@@ -264,15 +264,66 @@ print.hsquared_fit <- function(x, ...) {
   invisible(x)
 }
 
+hs_summary_method <- function(object) {
+  method <- object$result$diagnostics$method
+  if (is.character(method) && length(method) == 1L) {
+    method <- toupper(trimws(method[[1L]]))
+    if (method %in% c("REML", "ML")) {
+      return(method)
+    }
+  }
+  if (isTRUE(object$spec$REML)) {
+    return("REML")
+  }
+  if (isFALSE(object$spec$REML)) {
+    return("ML")
+  }
+  # Bridge fits store method directly, including distinct non-Gaussian labels.
+  if (identical(object$spec$method, "SNP-BLUP-REML")) {
+    return("REML")
+  }
+  object$spec$method
+}
+
+hs_summary_sigma <- function(object) {
+  family <- object$spec$family
+  if (is.list(family)) {
+    family <- family$family
+  }
+  if (!identical(family, "gaussian") || hs_fit_is_multivariate(object)) {
+    return(NA_real_)
+  }
+  vc <- object$result$variance_components
+  ve <- if (is.list(vc)) {
+    vc$estimate[vc$component %in% "residual"]
+  } else {
+    object$result$residual_variance
+  }
+  if (is.numeric(ve) && length(ve) == 1L && is.finite(ve) && ve >= 0) {
+    return(sqrt(ve))
+  }
+  NA_real_
+}
+
+# Extractors can refuse non-converged fits or unavailable likelihoods.
+hs_summary_number <- function(x) {
+  value <- tryCatch(as.numeric(x), error = function(e) NA_real_)
+  if (length(value) == 1L && is.finite(value)) value else NA_real_
+}
+
 #' @export
 summary.hsquared_fit <- function(object, ...) {
   uncertainty_reportable <- !hs_fit_not_converged(object) &&
     !isTRUE(hs_fit_boundary_flag(object))
+  ll <- hs_summary_number(stats::logLik(object))
+  n <- as.integer(hs_summary_number(stats::nobs(object)))
+  df <- hs_summary_number(object$result$df)
+  deviance <- -2 * ll
   structure(
     list(
       call = object$call,
       engine = object$engine,
-      method = object$spec$method,
+      method = hs_summary_method(object),
       target = object$spec$target,
       family = object$spec$family,
       variance_components = object$result$variance_components,
@@ -298,7 +349,15 @@ summary.hsquared_fit <- function(object, ...) {
       },
       repeatability_interval = if (uncertainty_reportable) {
         object$result$repeatability_interval
-      }
+      },
+      logLik = ll,
+      AIC = hs_summary_number(stats::AIC(object)),
+      BIC = if (is.finite(n) && n > 0L) deviance + log(n) * df else NA_real_,
+      deviance = deviance,
+      nobs = n,
+      df = df,
+      df.residual = as.integer(n - df),
+      sigma = hs_summary_sigma(object)
     ),
     class = "summary_hsquared_fit"
   )
@@ -311,6 +370,13 @@ print.summary_hsquared_fit <- function(x, ...) {
   cat("  method: ", x$method %||% "unknown", "\n", sep = "")
   if (!is.null(x$converged)) {
     cat("  converged: ", isTRUE(x$converged), "\n", sep = "")
+  }
+  stats <- c(logLik = x$logLik, AIC = x$AIC, BIC = x$BIC, deviance = x$deviance)
+  stats <- stats[is.finite(stats)]
+  if (length(stats)) {
+    values <- format(stats, digits = 5, trim = TRUE)
+    line <- paste(names(stats), values, sep = " = ", collapse = "  ")
+    cat("  ", line, "\n", sep = "")
   }
   if (isTRUE(x$genetic_correlation_boundary)) {
     cat(
