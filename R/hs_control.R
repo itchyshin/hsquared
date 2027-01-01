@@ -25,7 +25,7 @@
 #'   experimental Julia bridge recognizes `julia_project`, `initial`,
 #'   `iterations`, `em_warmup`, `target`, `variance_components`, `marginal`,
 #'   `max_dense_cells`, `scale_method`, `genetic_structure`, `rank`,
-#'   `experimental_gllvm`, and `skip_pev_reliability`.
+#'   `experimental_gllvm`, `skip_pev_reliability`, and `genomic_solver`.
 #'   `julia_project` is honoured by every `target`; supplying a key a given
 #'   `target` does not honour errors (hsquared#212) rather than being
 #'   silently ignored. Per-target honoured keys (besides `julia_project`):
@@ -37,7 +37,20 @@
 #'   * `sparse_reml`, `two_effect`, `direct_maternal`,
 #'     `genomic`, `single_step`, `single_step_construct`,
 #'     `metafounder_single_step`, `relmat`, `precision`: `initial`,
-#'     `iterations` (`sparse_reml` also `skip_pev_reliability`).
+#'     `iterations` (`sparse_reml` also `skip_pev_reliability`; `genomic` also
+#'     `genomic_solver`).
+#'
+#'   `genomic_solver` (`target = "genomic"` only) is `"spectral"` or
+#'   `"ai_reml"`. It applies to fits with one record per animal and at most
+#'   2,000 animals. `"spectral"`, the default, finds the REML optimum from one
+#'   eigen-decomposition of the relationship matrix and accepts it only if it
+#'   passes the engine's gradient and likelihood checks; otherwise, and for
+#'   every fit at a variance boundary, the fit comes from AI-REML as before.
+#'   `"ai_reml"` always uses AI-REML. Supplying `initial` or `iterations`
+#'   without `genomic_solver` selects `"ai_reml"`, because only AI-REML uses
+#'   them. The two solvers agree to about 1e-7 on the variance components;
+#'   the `genomic_solver` row of `fit_diagnostics(fit)` records which one produced
+#'   the fit.
 #'   * `repeatability`: `initial`, `iterations`, `max_dense_cells`,
 #'     `scale_method`.
 #'   * `multi_effect`: `initial`, `iterations`, `scale_method`. Both the

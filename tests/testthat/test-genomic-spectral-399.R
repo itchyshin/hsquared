@@ -1,9 +1,14 @@
-# hsquared#399 prototype: `options(hsquared.genomic_solver = "spectral")` asks the
-# genomic boundary wrapper to accept its profile optimum without dense AI-REML.
-# It must agree with the default route and leave every boundary decision alone.
+# hsquared#399: `engine_control = list(genomic_solver = )`. "spectral" (the
+# default) lets the genomic boundary wrapper accept its profile optimum without
+# dense AI-REML. It must agree with "ai_reml" and leave every boundary decision
+# alone.
 
-hs_399_fit <- function(solver, dat, markers, se_method = "ai") {
-  withr::local_options(hsquared.genomic_solver = solver)
+hs_399_fit <- function(solver, dat, markers, se_method = "ai", ...) {
+  engine_control <- c(
+    list(target = "genomic"),
+    if (!is.null(solver)) list(genomic_solver = solver),
+    list(...)
+  )
   suppressWarnings(hsquared(
     y ~ sex + genomic(1 | id, markers = markers),
     data = dat,
@@ -11,7 +16,7 @@ hs_399_fit <- function(solver, dat, markers, se_method = "ai") {
     control = hs_control(
       engine = "julia",
       se_method = se_method,
-      engine_control = list(target = "genomic")
+      engine_control = engine_control
     )
   ))
 }
@@ -36,6 +41,67 @@ hs_399_data <- function(seed, heritable) {
   )
 }
 
+test_that("genomic_solver defaults to spectral unless AI-REML controls are set", {
+  choice <- function(...) {
+    hsquared:::hs_genomic_solver_choice(hs_control(
+      engine = "julia",
+      engine_control = list(target = "genomic", ...)
+    ))
+  }
+  expect_identical(choice(), list(solver = "spectral", explicit = FALSE))
+  expect_identical(
+    choice(iterations = 50L),
+    list(solver = "ai_reml", explicit = FALSE)
+  )
+  expect_identical(
+    choice(initial = c(sigma_a2 = 1, sigma_e2 = 1)),
+    list(solver = "ai_reml", explicit = FALSE)
+  )
+  expect_identical(
+    choice(genomic_solver = "spectral", iterations = 50L),
+    list(solver = "spectral", explicit = TRUE)
+  )
+  expect_identical(
+    choice(genomic_solver = "ai_reml"),
+    list(solver = "ai_reml", explicit = TRUE)
+  )
+  expect_error(choice(genomic_solver = "dense"), "genomic_solver")
+  expect_error(choice(genomic_solver = c("spectral", "ai_reml")), "genomic_solver")
+  # Only the genomic target honours the key.
+  expect_error(
+    hsquared:::hs_engine_control_forwarding(
+      hs_control(
+        engine = "julia",
+        engine_control = list(target = "relmat", genomic_solver = "spectral")
+      ),
+      "relmat"
+    ),
+    "genomic_solver"
+  )
+})
+
+test_that("the default genomic fit is the spectral one [live]", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for live GREML."
+  )
+  sim <- hs_399_data(seed = 1L, heritable = TRUE)
+  default <- hs_399_fit(NULL, sim$dat, sim$markers)
+  named <- hs_399_fit("spectral", sim$dat, sim$markers)
+  tuned <- hs_399_fit(NULL, sim$dat, sim$markers, iterations = 100L)
+  expect_identical(default$result$diagnostics$genomic_solver, "spectral")
+  shown <- fit_diagnostics(default)
+  expect_identical(shown$value[shown$metric == "genomic_solver"], "spectral")
+  expect_identical(
+    variance_components(default)$estimate,
+    variance_components(named)$estimate
+  )
+  # `iterations` only steers AI-REML, so supplying it selects AI-REML.
+  expect_identical(tuned$result$diagnostics$genomic_solver, "ai_reml")
+  expect_identical(tuned$result$genomic_boundary$reason, "ai_interior")
+})
+
 test_that("spectral genomic solver matches the default route on interior fits [live]", {
   hs_skip_live_julia()
   testthat::skip_if_not(
@@ -55,7 +121,7 @@ test_that("spectral genomic solver matches the default route on interior fits [l
       "spectral_profile_interior"
     )
     taken <- taken + 1L
-    expect_null(current$result$diagnostics$genomic_solver)
+    expect_identical(current$result$diagnostics$genomic_solver, "ai_reml")
     expect_identical(spectral$result$diagnostics$genomic_solver, "spectral")
     expect_identical(
       spectral$result$diagnostics$variance_components,
@@ -120,7 +186,7 @@ test_that("spectral genomic solver leaves boundary decisions to the default rout
         variance_components(spectral)$estimate,
         variance_components(current)$estimate
       )
-      expect_null(spectral$result$diagnostics$genomic_solver)
+      expect_identical(spectral$result$diagnostics$genomic_solver, "ai_reml")
       expect_identical(
         spectral$result$diagnostics$variance_components,
         "estimated_genomic_ai_reml"
@@ -133,15 +199,3 @@ test_that("spectral genomic solver leaves boundary decisions to the default rout
   expect_true(any(statuses == "boundary_lower"))
 })
 
-test_that("an unknown hsquared.genomic_solver option is refused [live]", {
-  hs_skip_live_julia()
-  testthat::skip_if_not(
-    hsquared:::hs_julia_bridge_available(),
-    "JuliaCall, Julia, and local HSquared.jl are required for live GREML."
-  )
-  sim <- hs_399_data(seed = 1L, heritable = TRUE)
-  expect_error(
-    hs_399_fit("dense", sim$dat, sim$markers),
-    "hsquared.genomic_solver"
-  )
-})

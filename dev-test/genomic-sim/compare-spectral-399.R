@@ -1,5 +1,5 @@
 # hsquared#399 prototype: the current genomic route against the spectral switch
-# (`options(hsquared.genomic_solver = "spectral")`), same data, same call.
+# (`engine_control = list(genomic_solver = "spectral")`), same data, same call.
 #   Rscript dev-test/genomic-sim/compare-spectral-399.R
 # Needs the twin on a branch whose boundary wrapper accepts `solver = :spectral`.
 Sys.setenv(
@@ -12,13 +12,11 @@ d <- s$pheno
 M <- s$markers[d$id, ]
 
 fit_one <- function(solver, data, markers, se = "ai") {
-  old <- options(hsquared.genomic_solver = solver)
-  on.exit(options(old))
   suppressWarnings(hsquared(
     y ~ sex + genomic(1 | id, markers = markers),
     data = data, family = gaussian(), REML = TRUE,
     control = hs_control(engine = "julia", se_method = se,
-                         engine_control = list(target = "genomic"))
+                         engine_control = list(target = "genomic", genomic_solver = solver))
   ))
 }
 num <- function(x) if (is.null(x)) NA_real_ else as.numeric(unlist(x))

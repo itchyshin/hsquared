@@ -1,5 +1,20 @@
 # hsquared (development version)
 
+* **Behaviour change: eligible `target = "genomic"` fits use a spectral solver
+  by default (#399).** For one record per animal and at most 2,000 animals, the
+  engine now takes the REML optimum from one eigen-decomposition of the
+  relationship matrix, and accepts it only if it passes the same gradient and
+  likelihood checks as before. Fits at a variance boundary, and any fit that
+  fails a check, still come from AI-REML, so no boundary decision changes. On a
+  simulated panel of 2,000 animals and 10,000 markers the whole call took 7.4 s
+  against 12.5 s, and the variance components differed by 2.5e-8. Set
+  `engine_control = list(genomic_solver = "ai_reml")` for the previous solver;
+  supplying `initial` or `iterations` also selects it.
+  The `genomic_solver` row of `fit_diagnostics(fit)` records which solver
+  produced the fit.
+  Needs an `HSquared.jl` with the `solver` keyword; an older engine keeps using
+  AI-REML.
+
 * Fixed #23: `gwas()` mixed and LOCO post-fit scans rescale internally and centre
   covariates when the model has an intercept, matching the Julia engine; `?gwas`
   documents dosage and label checks. The bridge rejects incomplete rows and

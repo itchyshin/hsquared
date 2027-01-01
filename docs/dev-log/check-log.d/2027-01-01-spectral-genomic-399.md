@@ -52,3 +52,26 @@ threads.
   The option was confirmed active; the number of fits that actually took the
   spectral path in that run was not counted.
 - One data set, one machine. Nothing here changes a default.
+
+## 2027-01-02 spectral becomes the default for eligible genomic fits
+
+Approved by Szymek on 2027-01-02; still a draft for Gauss and Hopper review and
+Shinichi's sign-off, because it changes what a covered route reports at about
+the eighth digit.
+
+- The prototype option `hsquared.genomic_solver` is gone. New
+  `engine_control = list(genomic_solver = "spectral" | "ai_reml")`, honoured by
+  `target = "genomic"` only. Default `"spectral"`; supplying `initial` or
+  `iterations` without naming a solver selects `"ai_reml"`. An engine without the
+  `solver` keyword falls back to AI-REML, and errors only when `"spectral"` was
+  named. The engine keyword's own default stays `:ai_reml`; the choice is made in
+  the R route and mirrored in the Julia route.
+- `result$diagnostics$genomic_solver` (shown by `fit_diagnostics()`) records the
+  solver that produced the fit.
+- `devtools::document()`: only `man/hs_control.Rd` changed.
+- `tools/check_skips.R` live against the twin branch working tree: 7,219
+  expectations in 157 files, 0 failures, 0 errors, 8 allowed skips. Exit 0.
+- Focused live: `test-genomic-spectral-399.R` 71 passes, `test-genomic.R` 212,
+  `test-v07-genomic-boundary-oracle.R` 63.
+- Not run: `R CMD check`, `pkgdown::check_pkgdown()`, `air format .`.
+- `public_covered_count` stays 7. NEWS carries a behaviour-change entry.

@@ -18,10 +18,9 @@ med <- function(label, e) {
   invisible(median(t))
 }
 fit_one <- function(solver, se = "ai") {
-  old <- options(hsquared.genomic_solver = solver); on.exit(options(old))
   hsquared(y ~ sex + genomic(1 | id, markers = M), data = d, family = gaussian(),
     REML = TRUE, control = hs_control(engine = "julia", se_method = se,
-      engine_control = list(target = "genomic")))
+      engine_control = list(target = "genomic", genomic_solver = solver)))
 }
 invisible(fit_one("ai_reml")); invisible(fit_one("spectral"))  # start + JIT
 cat("Threads:", julia_eval("Threads.nthreads()"), " BLAS:", julia_eval("BLAS.get_num_threads()"),
