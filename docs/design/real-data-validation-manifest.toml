@@ -228,10 +228,10 @@ id = "blupf90_multitrait_phase4"
 tier = 3
 data_origin = "generated-comparator"
 estimator_mode = "estimated-VC"
-quantities = ["G0", "R0", "beta", "EBV"]
-tolerance = "point estimate on one fixture"
+quantities = ["G0", "R0", "beta", "h2", "EBV"]
+tolerance = "R fixture check: absolute difference <= 1e-4 per estimate, EBV correlations >= 0.999"
 claim_boundary = "Executed same-estimand REML comparator (blupf90+ 2.60); discharged the second-leg requirement; not broad recovery."
-r_surface = ""
+r_surface = "inst/comparator-scripts/blupf90/compare-multivariate-animal.R"
 julia_surface = "comparator/"
 ci_policy = "opt-in"
 darwin_review = "pending"
