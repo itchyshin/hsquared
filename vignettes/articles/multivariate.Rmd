@@ -193,6 +193,37 @@ per-seed recovery gate is still a non-pass (7/12 seeds), but the 12-seed
 bias/MCSE study (twin `HSquared.jl#78`/`#79`) shows no detectable bias
 (`|bias| ≤ 2·MCSE` for all six covariance parameters); reported, not validated.
 
+## How reliable is each breeding value?
+
+For a small, converged Gaussian pedigree fit, the package includes an
+experimental R script that adds prediction error variance (PEV) and
+reliability to a copy of the fit. Use data with enough relatives and
+records to estimate the covariances. The four animals above illustrate
+the formula only.
+
+```{r multivariate-pev}
+source(system.file("tools", "multivariate_pev.R", package = "hsquared"))
+fit_pev <- with_multivariate_pev(fit_mv)
+prediction_error_variance(fit_pev)
+reliability(fit_pev)
+accuracy(fit_pev)
+```
+
+Each table follows the animal and trait order of `breeding_values(fit_mv)`.
+For animal \(i\) and trait \(t\), reliability is
+\(1 - \mathrm{PEV}_{it}/(A_{ii}G_{0,tt})\). Accuracy is its square root.
+An animal with no measurements can still have a reliable prediction if
+its relatives have records. An unrelated animal with no measurements
+has zero reliability.
+
+The calculation uses the observed trait cells, accounts for estimating
+fixed effects and holds the fitted covariances fixed. With repeated
+records, include `permanent(1 | id)` in the model to separate permanent
+environmental effects from breeding values. The script checks that it
+can reproduce the fitted breeding values before adding the tables.
+It uses dense matrices and limits the squared number of trait cells
+across records and random effects to one million by default.
+
 ## Initial values
 
 If you supply starting values, use a named list. The names are part of the bridge
