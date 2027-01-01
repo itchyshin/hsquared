@@ -1,5 +1,17 @@
 # Check Log
 
+## 2027-01-01 restore `.claude/skills` symlinks [R]
+
+- `a77cb2d5` recorded the 11 `.claude/skills/*` symlinks as plain files (mode
+  `120000` to `100644`). The checkout lives in OneDrive, which had replaced the
+  links with text files. Project skills stopped loading from `main`.
+- Fix: `git update-index --cacheinfo 120000,<blob>,<path>` for each of the 11
+  paths (same blobs, mode only), then `git checkout -- .claude/skills`.
+- `git ls-tree HEAD .claude/skills/`: 11 entries at `120000`, `graft/` unchanged.
+  `ls .claude/skills/hsquared-rehydrate/` resolves to `SKILL.md`.
+- No R code, tests or claims changed; no package checks run. `public_covered_count`
+  stays 7.
+
 ## 2026-12-22 backlog batch [R]
 
 - Full `devtools::test()` with live Julia 1.13.4 (`HSQUARED_REQUIRE_BRIDGE=true`,
