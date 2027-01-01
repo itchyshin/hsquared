@@ -11,16 +11,13 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
-> **Experimental 0.9.0 release — not production.** Version 0.9.0 is on CRAN
-> (published 2026-10-21). Version tracks *covered*
-> capability (a validation status: the named model type, or **route**, has a
-> recovery gate and an external comparator), not surface area.
-> `public_covered_count` is **7** (multivariate + explicit 0.7 genomic GREML)
-> — a claims-register ledger total, not a function you can call. Fitting
-> needs a local Julia and an `HSquared.jl` checkout; it is not registered in
-> Julia General. Do not use install-by-name (`Pkg.add("HSquared")`). Read
-> [Can I fit and report this?](https://itchyshin.github.io/hsquared/articles/current-limits.html)
-> before putting a number in a paper.
+> **Experimental 0.9.0 — not for production use without checking the limits page.**
+> Fitting needs a local [Julia](https://julialang.org/downloads/) install and an
+> `HSquared.jl` checkout; `install.packages("hsquared")` alone does not run fits.
+> Before you report any estimate, read
+> [Can I fit and report this?](https://itchyshin.github.io/hsquared/articles/current-limits.html).
+> For what *covered*, route labels, and the `public_covered_count` ledger mean, see
+> [Progression & evidence](https://itchyshin.github.io/hsquared/articles/progression-evidence.html).
 
 ```{r f1-animal-path, echo = FALSE, fig.alt = "Flowchart of the default univariate animal model: pedigree and phenotype enter the hsquared formula, Julia REML returns variance components, heritability, and breeding values. Genomic and multivariate paths are not shown.", out.width = "100%"}
 knitr::include_graphics("../man/figures/animal-model-path.svg")
@@ -73,21 +70,22 @@ Install the CRAN release with `install.packages("hsquared")`. The
 development tree on GitHub is `remotes::install_github("itchyshin/hsquared")`
 (`pak::pak("itchyshin/hsquared")` is equivalent). Those GitHub commands
 do not build vignettes, so `vignette("hsquared")` is empty after a
-GitHub install; this page also lives on the website. Fitting needs a local
-[Julia](https://julialang.org/downloads/) 1.10 or later with `julia` on
-`PATH`, the `JuliaCall` R package, and an `HSquared.jl` checkout
-(`git clone https://github.com/itchyshin/HSquared.jl`). After cloning, install
-the recorded Julia dependencies once:
+GitHub install; this page also lives on the website. You also need the
+`JuliaCall` R package (a `Suggests` dependency), Julia 1.10 or later
+on `PATH`, and a local `HSquared.jl` checkout
+(`git clone https://github.com/itchyshin/HSquared.jl`). After cloning,
+install the recorded Julia dependencies once:
 
 ```sh
 julia --project=/path/to/HSquared.jl -e 'using Pkg; Pkg.instantiate()'
 ```
 
 `HSquared.jl` does not ship a `Manifest.toml`, so skipping `Pkg.instantiate()`
-fails on the first fit with a missing `Optim` package. The first call still
+can fail on the first fit with a missing `Optim` package. The first call still
 precompiles (about 30 seconds after instantiate; about two minutes on a cold
 depot). Register the checkout with
-`Sys.setenv(HSQUARED_JULIA_PROJECT = "/path/to/HSquared.jl")`, or per call:
+`Sys.setenv(HSQUARED_JULIA_PROJECT = "/path/to/HSquared.jl")`, or pass
+`julia_project` per call:
 
 ```{r golden-fit-path, eval = FALSE}
 fit <- hsquared(
@@ -99,30 +97,101 @@ fit <- hsquared(
 )
 ```
 
-Once the engine is registered, the same call as the validate block
-*attempts* a fit. The first fit in a session takes about 30 s while
-Julia starts and compiles. Later fits take under a second for a few
-hundred animals. The call prints no progress, so the first one can
-look frozen. **n = 4 may not converge.** If `fit_diagnostics()`
-says `converged` is FALSE, do not read `heritability()` as a result --
-a near-zero value is not h^2 = 0. `heritability()` warns when the fit
-failed. The successful first path on this page is the validate block
-above.
+Without a registered engine, the default `hsquared()` call stops with install
+guidance rather than silently degrading. Use `hs_control(engine = "validate")`
+above when you only want to check the model contract.
 
-```{r golden-fit, eval = FALSE}
+The four-animal example is for syntax only: **n = 4 often does not converge.**
+If `fit_diagnostics()` reports `converged` is FALSE, do not read
+`heritability()` as a result — a near-zero value is not h^2 = 0.
+`heritability()` warns when the fit failed.
+
+### What a converged fit looks like
+
+The teaching pedigree below has twelve animals and one record each (a
+deterministic validation example used inside the package tests). With
+Julia and `HSquared.jl` registered, the default Gaussian animal-model
+call converges and returns the usual extractors:
+
+```{r teaching-pedigree}
+ped_fit <- data.frame(
+  id   = as.character(c(2, 4, 1, 3, 5, 6, 7, 8, 9, 10, 11, 12)),
+  sire = c(NA, NA, NA, NA, "1", "3", "6", NA, "3", "3", "6", "6"),
+  dam  = c(NA, NA, NA, NA, "2", "4", "5", "5", "8", "8", "8", "8"),
+  stringsAsFactors = FALSE
+)
+dat_fit <- data.frame(
+  y = c(
+    10.2, 9.7, 10.8, 9.9, 11.5, 11.0, 12.4, 10.9, 12.1, 11.8, 12.9, 12.7
+  ),
+  x  = rep(c(0, 1), 6),
+  id = ped_fit$id,
+  stringsAsFactors = FALSE
+)
+```
+
+```{r teaching-fit, eval = FALSE}
 fit <- hsquared(
-  weight ~ sex + animal(1 | id, pedigree = ped),
-  data = dat
+  y ~ x + animal(1 | id, pedigree = ped_fit),
+  data = dat_fit
 )
 
 fit_diagnostics(fit)
-heritability(fit)          # warns if the fit did not converge
+heritability(fit)
 variance_components(fit)
-breeding_values(fit)
+head(breeding_values(fit))
 ```
 
-Without the engine, that default call errors with install guidance rather than
-silently degrading. Until then, `engine = "validate"` is the successful path.
+The first fit in a session takes about 30 s while Julia starts and compiles.
+Later fits take under a second for a few hundred animals. The call prints no
+progress, so the first one can look frozen.
+
+<p class="hs-banner" role="note"><strong>Pre-computed output.</strong>
+Captured from a converged <code>HSquared.jl</code> <code>fit_animal_model</code>
+run on this pedigree (2026-12-29). Vignette builds do not execute Julia here;
+your local run should match when <code>converged</code> is TRUE.</p>
+
+```{r teaching-fit-output, echo = FALSE, eval = TRUE, comment = NA}
+out <- c(
+  "# fit_diagnostics(fit)",
+  "<hs_fit_diagnostics>",
+  "           metric               value",
+  "           engine         HSquared.jl",
+  "           method                REML",
+  "           family            gaussian",
+  "           target variance_components",
+  "        converged                TRUE",
+  " optimizer_status           converged",
+  "       iterations                  30",
+  "           loglik          -16.289411",
+  "               df                   2",
+  "             nobs                  12",
+  "      at_boundary               FALSE",
+  "",
+  "# heritability(fit)",
+  "    term estimate",
+  "1 animal 0.952221",
+  "",
+  "# variance_components(fit)",
+  "  component   estimate",
+  "1    animal 1.65320732",
+  "2  residual 0.08295201",
+  "",
+  "# head(breeding_values(fit))",
+  "  id       value",
+  "1  2 -0.81097693",
+  "2  4  0.03369163",
+  "3  1 -0.23964434",
+  "4  3  0.28996594",
+  "5  5  0.37141122",
+  "6  6  1.28849329"
+)
+knitr::asis_output(paste0("<pre>", paste(out, collapse = "\n"), "</pre>"))
+```
+
+These are **validation-scale teaching numbers**, not a paper anchor. Read
+[Can I fit and report this?](https://itchyshin.github.io/hsquared/articles/current-limits.html)
+before reporting them.
 
 ML is not implemented. `REML = FALSE` is rejected; use `REML = TRUE`
 (the default). That is the same rule for the default fit and for
@@ -145,7 +214,7 @@ this first example.
 `common_env()`, and `maternal_genetic()` are parsed; they fit only with a named
 `target =`. The default `hsquared()` call names that target and stops. See
 [Fitting models](https://itchyshin.github.io/hsquared/articles/fitting-models.html).
-Continue in the same order: [Choose a model](https://itchyshin.github.io/hsquared/articles/current-limits.html),
+Continue in the same order: [Choose a model](https://itchyshin.github.io/hsquared/articles/model-status.html),
 [Fit](https://itchyshin.github.io/hsquared/articles/fitting-models.html), [Diagnose](https://itchyshin.github.io/hsquared/articles/visualizing-models.html), then
 [Report](https://itchyshin.github.io/hsquared/articles/current-limits.html). Read
 [Progression & evidence](https://itchyshin.github.io/hsquared/articles/progression-evidence.html) when you need the

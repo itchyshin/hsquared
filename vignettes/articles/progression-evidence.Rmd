@@ -14,8 +14,11 @@ vignette: >
 interval is generally cleared for nominal coverage reporting.</p>
 
 This page connects the project history to a practical question: what does a
-route's label mean today? Start with [Can I fit and report this?](current-limits.html)
-for a current decision, then use this page to trace the evidence behind it.
+route's label mean today? The getting-started vignette points here for
+*covered*, **route**, recovery-gate, and `public_covered_count` ledger
+wording rather than front-loading it on the first code block. Start with
+[Can I fit and report this?](current-limits.html) for a current decision,
+then use this page to trace the evidence behind it.
 
 ## Where we are now
 
