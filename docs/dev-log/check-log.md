@@ -1,5 +1,19 @@
 # Check Log
 
+## 2027-01-01 live suite on Szymek's machine; board rows for #399 [R]
+
+- `HSQUARED_JULIA_PROJECT=<HSquared.jl at bfb23d5b7> HSQUARED_REQUIRE_BRIDGE=true Rscript tools/check_skips.R`
+  on Julia 1.13.0, macOS arm64, R tree at `bad16d99`: 7,140 expectations in 156
+  files, 0 failures, 0 errors, 8 skips, all on the allowed list. Exit 0.
+- The first run failed the skip check: 7,136 expectations, 10 skips, two of them
+  unlisted ("`pedigreemm` is not installed", in `test-random-regression.R` and
+  `test-validation-fixtures.R`). Installing `pedigreemm` 0.3.5 from CRAN fixed it.
+- The twin's gitignored `Manifest.toml` was stale (Julia 1.12.6); `Pkg.resolve()`
+  then `Pkg.instantiate()` was needed before the engine loaded.
+- Coordination board: rows added for hsquared#399, the symlink repair, and a
+  December backfill. Docs only; `R CMD check` not run. `public_covered_count`
+  stays 7.
+
 ## 2027-01-01 restore `.claude/skills` symlinks [R]
 
 - `a77cb2d5` recorded the 11 `.claude/skills/*` symlinks as plain files (mode
