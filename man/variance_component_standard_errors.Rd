@@ -31,7 +31,9 @@ return \strong{experimental} large-sample (delta-method) standard errors derived
 from the REML average-information matrix on the default univariate
 Gaussian animal-model route. Repeatability, two-effect, and multivariate
 SEs use the observed information from a central finite-difference
-Hessian (\code{fd_step = 1e-4}) instead; see the information-matrix table on
+Hessian (\code{fd_step = 1e-4}) instead (for multivariate covariances the
+engine now scales this step by the trait standard deviation; see
+\code{\link[=covariance_standard_errors]{covariance_standard_errors()}}); see the information-matrix table on
 \href{https://itchyshin.github.io/hsquared/articles/current-limits.html}{Can I fit and report this?}.
 They are available only when an
 \code{hsquared_fit} object contains them; the default Gaussian animal-model fit
@@ -64,4 +66,13 @@ conservative interval}. (A profile additive-variance interval is
 0.963 — but is not surfaced by this delta-method extractor. Additive-variance
 bootstrap worst-cell Ĉ 0.918 is the same DC mild-under branch as h²
 bootstrap.) Not coverage-calibrated, not a validated capability.
+
+For a direct-maternal fit (\code{target = "direct_maternal"}), these standard
+errors, and the interval from \code{\link[=heritability_interval]{heritability_interval()}}, come from the
+engine's \code{direct_maternal_interval()}. A newer engine version steps the
+direct-maternal covariance by ten times \code{fd_step} times the square root of the
+product of the direct and maternal variances, instead of a step relative to
+the covariance. A fit with a direct-maternal correlation very close to 1 or
+-1 can fail at this larger step and be reported as undefined, as at a
+boundary.
 }

@@ -109,11 +109,15 @@ hs_normalize_direction <- function(direction, t) {
   if (any(!is.finite(direction))) {
     stop("`direction` must contain only finite values.", call. = FALSE)
   }
-  nrm <- sqrt(sum(direction^2))
-  if (nrm <= 0) {
+  # Scale by the largest absolute entry before squaring so a finite direction
+  # with very large or very small entries neither overflows nor underflows,
+  # matching HSquared.jl's _normalize_beta.
+  scale <- max(abs(direction))
+  if (scale <= 0) {
     stop("`direction` must be a nonzero direction.", call. = FALSE)
   }
-  direction / nrm
+  scaled <- direction / scale
+  scaled / sqrt(sum(scaled^2))
 }
 
 hs_g_eigen <- function(G) {

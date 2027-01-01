@@ -6,8 +6,9 @@ repository `HSquared.jl`.
 
 ## Core Scope
 
-- Keep `hsquared` as the applied-user interface: formula syntax, data
-  validation, R-style summaries, extractors, examples, and bridge glue.
+- Keep `hsquared` as the applied-user interface: data validation, R-style
+  summaries, extractors, examples, and bridge glue. R defines the formula
+  grammar; Julia mirrors it, experimentally.
 - Keep `HSquared.jl` as the computational engine: sparse relationship
   matrices, REML/ML, solvers, EBVs, G matrices, and performance work.
 - Phase 0 is an operating-system and honest-scaffold phase. Do not claim model
@@ -101,6 +102,9 @@ devtools::check()
 ```
 
 Use `air format .` after R code changes when `air` is available.
+
+Live suite with the skip list (list in `tools/allowed-skips.tsv`, for current Julia, not 1.10; fails on any unlisted skip, failure, error, missing test file or coverage drop):
+`HSQUARED_JULIA_PROJECT=<HSquared.jl> Rscript tools/check_skips.R`
 
 ```sh
 bash tools/preamble_cap.sh   # AGENTS.md + CLAUDE.md are re-read every session -- keep them small

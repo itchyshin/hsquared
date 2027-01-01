@@ -315,6 +315,112 @@ test_that("gwas() routes method='loco' through the group guard before the bridge
   )
 })
 
+test_that("gwas() refuses a fit with a variance component it would ignore (no engine needed)", {
+  message_for <- function(components) {
+    fit <- hs_mock_gwas_fit(components = components)
+    tryCatch(
+      gwas(fit, matrix(0, 4, 2, dimnames = list(letters[1:4], NULL))),
+      error = function(e) conditionMessage(e)
+    )
+  }
+  # repeatability, two-effect and multi-effect fits all carry animal + residual + one more
+  for (extra in c("permanent", "common_env", "g")) {
+    expect_identical(
+      message_for(c("animal", extra, "residual")),
+      paste0(
+        "`gwas()` uses only the `animal` and `residual` variances. This fit also has `",
+        extra,
+        "`, which the scan would ignore, so its standard errors and p-values could be too small. ",
+        "Use a fit with only the animal effect instead, for example `y ~ animal(1 | id, pedigree = ped)`; ",
+        "the variance you left out then goes into the animal variance, the residual, or both, ",
+        "so do not read heritability from the animal-only fit."
+      )
+    )
+  }
+  expect_match(
+    message_for(c("animal", "permanent", "common_env", "residual")),
+    "also has `permanent`, `common_env`, which the scan would ignore",
+    fixed = TRUE
+  )
+  # `loco` and `single` with `genome_wide = TRUE` also read the fit's variances, so they refuse too
+  rep_fit <- hs_mock_gwas_fit(components = c("animal", "permanent", "residual"))
+  m4 <- matrix(0, 4, 2, dimnames = list(letters[1:4], NULL))
+  expect_error(
+    gwas(rep_fit, m4, method = "loco", marker_groups = c("a", "b")),
+    "uses only the `animal` and `residual` variances",
+    fixed = TRUE
+  )
+  expect_error(
+    gwas(rep_fit, m4, method = "single", genome_wide = TRUE),
+    "uses only the `animal` and `residual` variances",
+    fixed = TRUE
+  )
+  # plain `single` reads neither variance: it is not refused for the extra variance
+  # (it gets past the fit check and stops at the next, unrelated, marker-shape guard)
+  expect_identical(
+    hsquared:::hs_validate_gwas_fit(rep_fit, uses_variances = FALSE),
+    TRUE
+  )
+  expect_error(
+    gwas(rep_fit, matrix(0, 3, 2), method = "single"),
+    "one row per animal"
+  )
+  # direct-maternal and random-regression fits have no `animal` component and stay refused
+  expect_match(
+    message_for(c("direct", "maternal", "covariance", "residual")),
+    "needs a fit reporting `animal` and `residual`",
+    fixed = TRUE
+  )
+  expect_match(
+    message_for(c("K_g_legendre0", "K_g_legendre1", "residual")),
+    "needs a fit reporting `animal` and `residual`",
+    fixed = TRUE
+  )
+  # ... by every method, plain `single` included
+  for (parts in list(
+    c("direct", "maternal", "covariance", "residual"),
+    c("K_g_legendre0", "K_g_legendre1", "residual")
+  )) {
+    expect_error(
+      gwas(hs_mock_gwas_fit(components = parts), m4, method = "single"),
+      "needs a fit reporting `animal` and `residual`",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("gwas(method = 'single') on a repeatability fit equals the animal-only scan (live)", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for the live gwas scan."
+  )
+  set.seed(5)
+  n <- 8
+  markers <- matrix(
+    sample(0:2, n * 3L, replace = TRUE),
+    n,
+    3L,
+    dimnames = list(letters[seq_len(n)], NULL)
+  )
+  animal_only <- hs_mock_gwas_fit(n = n)
+  animal_only$payload$y <- stats::rnorm(n)
+  repeatability <- hs_mock_gwas_fit(
+    n = n,
+    components = c("animal", "permanent", "residual")
+  )
+  repeatability$payload$y <- animal_only$payload$y
+  expect_error(gwas(repeatability, markers), "uses only the `animal` and `residual`")
+  expect_error(
+    gwas(repeatability, markers, method = "loco", marker_groups = c("a", "a", "b")),
+    "uses only the `animal` and `residual`"
+  )
+  g_rep <- gwas(repeatability, markers, method = "single")
+  g_one <- gwas(animal_only, markers, method = "single")
+  expect_s3_class(g_rep, "hs_gwas")
+  expect_equal(as.data.frame(g_rep), as.data.frame(g_one), ignore_attr = TRUE)
+})
+
 test_that("gwas() guards the fit type and the markers shape (no engine needed)", {
   expect_error(gwas(list(), matrix(0, 4, 2)), "Gaussian animal model")
 
@@ -590,6 +696,11 @@ test_that("loco gwas() uses ANIMAL-level precisions under a non-square Z", {
   )
   expect_s3_class(g_loco, "hs_gwas")
   expect_equal(nrow(g_loco), 4L)
+  expect_error(
+    gwas(fit, M, method = "single", genome_wide = TRUE),
+    "has more than one record",
+    fixed = TRUE
+  )
 
   # Parity against a direct engine LOCO scan built from ANIMAL-level precisions
   # (hsq_markers_animal, 80x4) + RECORD-level scan markers (hsq_markers, 110x4).
@@ -678,8 +789,9 @@ test_that("gwas(genome_wide = TRUE) refuses a non-intercept-only design", {
   )
 })
 
-# Live genome-wide-scan fixture. The seed decides whether the REML optimum for
-# V_A is interior or on the zero boundary, so the two live tests below pin it.
+# Live genome-wide-scan fixture with related animals (parents and offspring all
+# recorded). The seed decides whether the REML optimum for V_A is interior (4) or
+# on the zero boundary (11), so the two live tests below pin it.
 hs_live_gwas_fixture <- function(seed) {
   set.seed(seed)
   ped <- data.frame(
@@ -714,6 +826,44 @@ hs_live_gwas_fixture <- function(seed) {
   list(fit = fit, M = M)
 }
 
+# genome_wide = TRUE refuses related animals, so the live scan below no longer
+# uses the fixture above: it uses 20 unrelated animals with one record each. With
+# no relatives the animal and residual variances cannot be estimated apart, so
+# they are supplied (Henderson MME) instead of fitted by REML.
+hs_live_unrelated_gwas_fixture <- function(
+  seed,
+  control = hs_supplied_variances(0.5, 0.5)
+) {
+  set.seed(seed)
+  ped <- data.frame(id = paste0("a", 1:20), sire = NA, dam = NA)
+  n <- nrow(ped)
+  M <- matrix(sample(0:2, n * 4L, replace = TRUE), n, 4L)
+  rownames(M) <- ped$id
+  # plant a causal effect at marker 2 so a genome-wide hit exists
+  dat <- data.frame(
+    y = 1 + stats::rnorm(n) + 0.9 * scale(M[, 2], scale = FALSE)[, 1],
+    id = ped$id
+  )
+  fit <- hsquared(
+    y ~ animal(1 | id, pedigree = ped),
+    data = dat,
+    family = stats::gaussian(),
+    REML = TRUE,
+    control = control
+  )
+  list(fit = fit, M = M)
+}
+
+hs_supplied_variances <- function(sigma_a2, sigma_e2) {
+  hs_control(
+    engine = "julia",
+    engine_control = list(
+      target = "henderson_mme",
+      variance_components = c(sigma_a2 = sigma_a2, sigma_e2 = sigma_e2)
+    )
+  )
+}
+
 test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
   hs_skip_live_julia()
   testthat::skip_if_not(
@@ -721,9 +871,15 @@ test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
     "JuliaCall, Julia, and local HSquared.jl are required for the live gwas scan."
   )
 
-  # Seed 4 gives an interior REML optimum (h2 ~ 0.31). Seed 11 does not; see
-  # the refusal test below (hsquared#355).
-  fx <- hs_live_gwas_fixture(4)
+  # a real REML fit of related animals is refused (seed 4: interior optimum)
+  related <- hs_live_gwas_fixture(4)
+  expect_error(
+    gwas(related$fit, related$M, method = "single", genome_wide = TRUE),
+    "Animals `s1` and `a1` are related in the pedigree",
+    fixed = TRUE
+  )
+
+  fx <- hs_live_unrelated_gwas_fixture(4)
   fit <- fx$fit
   M <- fx$M
 
@@ -752,7 +908,11 @@ test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
   expect_identical(cal$calibration_method, "permutation_addone")
   expect_true(is.na(cal$empirical_type1))
   expect_identical(cal$threshold_scale, "lod")
-  expect_true(nzchar(cal$validation_reference))
+  expect_match(
+    cal$validation_reference,
+    "unrelated animals with one record each",
+    fixed = TRUE
+  )
   expect_identical(cal$scan_method, "single")
   expect_identical(as.integer(cal$n_replicates), 300L)
 
@@ -761,6 +921,41 @@ test_that("gwas(genome_wide = TRUE) runs a live genome-wide-calibrated scan", {
     "collect(Float64, HSquared.genome_wide_marker_scan(hsq_y, hsq_X, hsq_markers; n_permutations = hsq_nperm, alpha = hsq_alpha, sigma_e2 = hsq_sigma_e2, marker_ids = hsq_marker_ids, rng = Random.MersenneTwister(hsq_seed)).genome_wide_p_values)"
   )
   expect_equal(g$genome_wide_p, direct_gw, tolerance = 1e-10)
+})
+
+test_that("a default fit of unrelated single records is refused, and supplied variances do not move genome_wide_p", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for the live gwas scan."
+  )
+  scan <- function(fx, ...) {
+    gwas(fx$fit, fx$M, method = "single", n_permutations = 50L, seed = 3L, ...)
+  }
+
+  # REML cannot separate the two variances here (?gwas says so)
+  default <- suppressWarnings(
+    hs_live_unrelated_gwas_fixture(4, control = hs_control())
+  )
+  expect_identical(
+    default$fit$result$diagnostics$optimizer_status,
+    "unidentified_ridge"
+  )
+  expect_error(scan(default, genome_wide = TRUE), "did not converge")
+
+  half <- hs_live_unrelated_gwas_fixture(4)
+  most <- hs_live_unrelated_gwas_fixture(
+    4,
+    control = hs_supplied_variances(0.1, 0.9)
+  )
+  gw_half <- scan(half, genome_wide = TRUE)
+  gw_most <- scan(most, genome_wide = TRUE)
+  expect_identical(gw_half$genome_wide_p, gw_most$genome_wide_p)
+  # the nominal columns beside it are the plain single scan's, which reads
+  # neither supplied variance
+  expect_identical(gw_half$chisq, scan(half)$chisq)
+  expect_identical(gw_half$bonferroni_p, scan(half)$bonferroni_p)
+  expect_identical(gw_half$chisq, gw_most$chisq)
 })
 
 test_that("gwas() refuses a live fit whose V_A optimum is on the zero boundary", {
@@ -787,5 +982,34 @@ test_that("gwas() refuses a live fit whose V_A optimum is on the zero boundary",
       seed = 42L
     ),
     regexp = "did not converge"
+  )
+})
+
+test_that("gwas() refuses a real repeatability fit instead of ignoring its permanent variance", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for the live repeatability fit."
+  )
+  ped <- hs_sim_pedigree(n_founder = 20, n_per_gen = 20, n_gen = 2, seed = 5)
+  set.seed(5)
+  obs <- rep(ped$id, each = 3L)
+  dat <- data.frame(id = obs, y = stats::rnorm(length(obs)))
+  fit <- hsquared(
+    y ~ animal(1 | id, pedigree = ped) + permanent(1 | id),
+    data = dat,
+    family = stats::gaussian(),
+    REML = TRUE,
+    control = hs_control(
+      engine = "julia",
+      engine_control = list(target = "repeatability")
+    )
+  )
+  expect_true("permanent" %in% fit$result$variance_components$component)
+  M <- matrix(0:2, nrow(ped), 2L, dimnames = list(ped$id, NULL))
+  expect_error(
+    gwas(fit, M),
+    "This fit also has `permanent`, which the scan would ignore",
+    fixed = TRUE
   )
 })

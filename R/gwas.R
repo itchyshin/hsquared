@@ -21,13 +21,66 @@
 #' permuted conditional on `X`, re-scanned `n_permutations` times), and the
 #' genome-wide p is `(1 + #{null max >= observed})/(n_permutations + 1)`. This is the
 #' HSquared.jl `genome_wide_marker_scan` engine call, whose family-wise type-I
-#' control is validated at validation and production scale (the per-dataset add-one
-#' REBUILD gate; the anti-conservative `(1-alpha)` quantile rule is NOT used). The
+#' control is validated, for unrelated animals with one record each, at validation
+#' and production scale (the per-dataset add-one REBUILD gate; the
+#' anti-conservative `(1-alpha)` quantile rule is NOT used). The
 #' result carries a `calibration` attribute (method `permutation_addone`,
 #' `empirical_type1 = NA` because the per-dataset rule's validity is by construction
 #' and externally validated, named in `validation_reference`). SCOPE: fixed-effect /
 #' intercept-only; the relatedness-corrected mixed-model genome-wide null is NOT yet
 #' calibrated, so `genome_wide = TRUE` is rejected for `method = "mixed"`/`"loco"`.
+#'
+#' **Unrelated animals with one record each.** The permutation test treats records
+#' as interchangeable, so `genome_wide = TRUE` stops when an animal has more than
+#' one record, or when two animals with records are related in the fit's pedigree
+#' (they share an ancestor, or one is an ancestor of the other). It stops whatever
+#' the estimated animal variance is. Animals in the pedigree without records do
+#' not matter by themselves. Relatives that are missing from the pedigree are not
+#' detected. In a simulation of 1,000 datasets per case (300 records, 300 markers
+#' with no effect, 199 permutations, nominal level 0.05), the share of datasets
+#' with at least one false positive was:
+#'
+#' * 0.044 for unrelated animals;
+#' * 0.055, 0.240 and 0.509 for full sibs (60 families of 5) at heritability 0,
+#'   0.3 and 0.6;
+#' * 0.079 and 0.127 for paternal half sibs (60 families of 5) at heritability
+#'   0.3 and 0.6;
+#' * 0.050, 0.532 and 0.955 for 100 unrelated animals with 3 records each, when
+#'   the animal effect held 0, 0.3 and 0.6 of the variance.
+#'
+#' For related animals or repeated records use `method = "mixed"` and read its
+#' `bonferroni_p` column. That is not a calibrated genome-wide test either: the
+#' simulation above ran it only with one record each and only at the true
+#' variances (0.035 to 0.055 for the sib designs), not at estimated ones.
+#'
+#' **With unrelated animals and one record each, a default fit is usually
+#' refused.** REML cannot separate the animal and residual variances, so
+#' `gwas()` usually stops because the fit did not converge. Supply the two
+#' variances when you fit the model:
+#'
+#' ```
+#' hsquared(
+#'   y ~ animal(1 | id, pedigree = ped),
+#'   data = dat,
+#'   control = hs_control(engine = "julia", engine_control = list(
+#'     target = "henderson_mme",
+#'     variance_components = c(sigma_a2 = 0.5, sigma_e2 = 0.5)
+#'   ))
+#' )
+#' ```
+#'
+#' `genome_wide_p` does not depend on the values you supply.
+#'
+#' **With `genome_wide = TRUE`, the nominal columns are those of the plain
+#' `method = "single"` scan.** The `se`, `z`, `chisq`, `lod`, `p_value`,
+#' `bonferroni_p` and `bh_qvalue` columns use each marker regression's own
+#' residual variance, so they do not depend on the variances you supply either.
+#' They are still not genome-wide calibrated: read genome-wide significance from
+#' `genome_wide_p`. The `threshold` in the `calibration` attribute is on the scale
+#' of the `lod` column. It is the 95% point of the permutation maxima, for
+#' display; `genome_wide_p` is the decision rule, and the two can disagree close
+#' to the limit. When only a marker that fits the phenotype exactly could reach
+#' the threshold, it is the largest number the computer can hold.
 #'
 #' A leave-one-group-out (LOCO) scan is available with `method = "loco"` and a
 #' `marker_groups` argument: when a marker is tested, the genomic relationship
@@ -40,12 +93,22 @@
 #' @param object A fitted Gaussian animal model (`hsquared_fit` from the default
 #'   pedigree path); its variance components and pedigree relationship are reused
 #'   so the scan is conditioned on the same covariance the model was fit under.
-#' @param markers A numeric matrix of marker dosages with one row per animal in
+#'   The scan uses only the `animal` and `residual` variances. A fit that also
+#'   has another variance component (a `permanent()` or `common_env()` effect, or a
+#'   second random effect) is refused by `method = "mixed"`, `"loco"` and `genome_wide = TRUE`, because
+#'   the scan would ignore that variance and report standard errors that could be
+#'   too small. Use a fit with only the animal effect; the variance you leave out
+#'   then goes into the animal variance, the residual, or both, so do not read
+#'   heritability from that fit. `method = "single"` without `genome_wide` reads
+#'   neither variance, so it works on such a fit and gives the same scan as the
+#'   animal-only fit. Direct-maternal and random-regression fits are refused by
+#'   every method.
+#' @param markers A numeric matrix of marker dosages from 0 to 2 with one row per animal in
 #'   the fit's pedigree and one column per marker. Row names are required and
 #'   must match the fit's pedigree IDs exactly; they are reordered to the fit's
 #'   normalized pedigree.
-#' @param marker_ids Optional marker names; defaults to the `markers` column
-#'   names, then to sequential ids.
+#' @param marker_ids Optional marker names. Defaults to the `markers` column
+#'   names, then to sequential IDs. Names must be present and nonblank.
 #' @param method `"mixed"` (default) for the relatedness-corrected mixed-model
 #'   (GLS) scan with one whole-pedigree relationship correction across all
 #'   markers; `"single"` for the relatedness-**un**corrected single-marker (OLS)
@@ -59,11 +122,13 @@
 #'   with one group label per marker column (for example a chromosome label).
 #'   Markers in a group are tested with a genomic relationship built from all
 #'   **other** groups. Needs at least two distinct, non-missing labels.
-#' @param genome_wide Logical; if `TRUE` (requires `method = "single"` and an
-#'   intercept-only fixed-effect design), add a genome-wide-calibrated
-#'   `genome_wide_p` column via the exact per-dataset add-one permutation rule
-#'   (see Details). Defaults to `FALSE` (nominal p-values only). A fit with
-#'   covariates is refused: that scope is not type-I-control validated.
+#' @param genome_wide Logical; if `TRUE` (requires `method = "single"`, an
+#'   intercept-only fixed-effect design, and unrelated animals with one record
+#'   each), add a genome-wide-calibrated `genome_wide_p` column via the exact
+#'   per-dataset add-one permutation rule (see Details). Defaults to `FALSE`
+#'   (nominal p-values only). A fit with covariates is refused: that scope is not
+#'   type-I-control validated. A fit with related animals or repeated records is
+#'   refused: the permutation test reports too many false positives there.
 #' @param n_permutations Number of permutations for the genome-wide null when
 #'   `genome_wide = TRUE` (default 1000). The add-one floor is `1/(n_permutations+1)`.
 #' @param seed Integer RNG seed for the genome-wide permutation null (default 1), so
@@ -147,14 +212,31 @@ gwas.hsquared_fit <- function(
       stop("`seed` must be a single integer.", call. = FALSE)
     }
   }
-  hs_validate_gwas_fit(object)
+  # `method = "single"` without `genome_wide` reads neither variance (it uses its
+  # own OLS residual variance); every other path passes the fit's variances to
+  # the engine.
+  uses_variances <- !identical(method, "single") || genome_wide
+  hs_validate_gwas_fit(object, uses_variances = uses_variances)
   payload <- object$payload
   if (genome_wide) {
     hs_validate_gwas_genome_wide_design(payload$X)
+    hs_validate_gwas_genome_wide_records(payload$Z, payload$pedigree)
   }
-  vc <- object$result$variance_components
-  sigma_a2 <- vc$estimate[vc$component == "animal"][[1L]]
-  sigma_e2 <- vc$estimate[vc$component == "residual"][[1L]]
+  if (uses_variances) {
+    vc <- object$result$variance_components
+    sigma_a2 <- vc$estimate[vc$component == "animal"]
+    sigma_e2 <- vc$estimate[vc$component == "residual"]
+    if (
+      !is.numeric(vc$estimate) || length(sigma_a2) != 1L || length(sigma_e2) != 1L ||
+        !is.finite(sigma_a2) || sigma_a2 < 0 || !is.finite(sigma_e2) || sigma_e2 <= 0
+    ) {
+      stop(
+        "`gwas()` needs finite variances, one nonnegative animal variance ",
+        "and one positive residual variance. Inspect `variance_components(fit)`.",
+        call. = FALSE
+      )
+    }
+  }
 
   markers <- hs_validate_gwas_markers(markers, payload)
   marker_ids <- hs_gwas_marker_ids(marker_ids, markers)
@@ -169,70 +251,85 @@ gwas.hsquared_fit <- function(
     )
   }
   markers_rec <- as.matrix(payload$Z %*% markers)
-  single_sigma_e2 <- if (identical(method, "single") && !genome_wide) {
-    hs_gwas_single_ols_residual_mse(payload$y, payload$X, markers_rec)
-  } else {
-    NULL
+  # X'V^-1 X loses precision for predictors with a large offset (e.g. dates).
+  # Subtracting the mean preserves the fixed-effect space only with an intercept.
+  X <- payload$X
+  if (ncol(X) > 1L && all(is.finite(X))) {
+    intercept <- colSums(X == 1) == nrow(X)
+    if (any(intercept) && any(!intercept)) {
+      covariates <- X[, !intercept, drop = FALSE]
+      X[, !intercept] <- sweep(covariates, 2L, colMeans(covariates))
+    }
+  }
+  if (identical(method, "single") && !genome_wide) {
+    single_sigma_e2 <- hs_gwas_single_ols_residual_mse(payload$y, X, markers_rec)
   }
 
   hs_julia_setup(project)
   JuliaCall::julia_assign("hsq_y", payload$y)
-  JuliaCall::julia_assign("hsq_X", payload$X)
+  JuliaCall::julia_assign("hsq_X", X)
   JuliaCall::julia_assign("hsq_markers", markers_rec)
-  JuliaCall::julia_assign("hsq_sigma_e2", as.numeric(sigma_e2))
-  JuliaCall::julia_assign("hsq_marker_ids", as.character(marker_ids))
-  if (identical(method, "mixed")) {
+  if (uses_variances) {
+    JuliaCall::julia_assign("hsq_sigma_e2", as.numeric(sigma_e2))
+  }
+  hs_julia_assign_strings("hsq_marker_ids", marker_ids)
+  if (genome_wide) {
+    genome_wide_raw <- hs_gwas_genome_wide_test(n_permutations, seed)
+    calibration <- hs_validate_gwas_calibration_metadata(
+      hs_gwas_genome_wide_calibration(
+        genome_wide_raw, n_permutations, seed, marker_ids
+      ),
+      scan_method = method
+    )
+    single_sigma_e2 <- hs_gwas_single_ols_residual_mse(payload$y, X, markers_rec)
+  }
+  if (!identical(method, "single")) {
     hs_julia_assign_sparse_csc("hsq_Z", payload$Z)
-    JuliaCall::julia_assign("hsq_id", payload$pedigree$id)
-    JuliaCall::julia_assign(
-      "hsq_sire",
-      hs_parent_for_julia(payload$pedigree$sire)
-    )
-    JuliaCall::julia_assign(
-      "hsq_dam",
-      hs_parent_for_julia(payload$pedigree$dam)
-    )
     JuliaCall::julia_assign("hsq_sigma_a2", as.numeric(sigma_a2))
+    if (identical(method, "mixed")) {
+      JuliaCall::julia_assign("hsq_id", payload$pedigree$id)
+      JuliaCall::julia_assign(
+        "hsq_sire",
+        hs_parent_for_julia(payload$pedigree$sire)
+      )
+      JuliaCall::julia_assign(
+        "hsq_dam",
+        hs_parent_for_julia(payload$pedigree$dam)
+      )
+      setup <- paste(
+        "hsq_ped = HSquared.normalize_pedigree(hsq_id, hsq_sire, hsq_dam);",
+        "hsq_Ainv = HSquared.pedigree_inverse(hsq_ped);"
+      )
+      scan <- "HSquared.mixed_model_marker_scan(y, hsq_X, hsq_Z, hsq_Ainv,"
+    } else {
+      # Construct LOCO relationships on animals, test markers on records.
+      JuliaCall::julia_assign("hsq_markers_animal", markers)
+      JuliaCall::julia_assign("hsq_groups", marker_groups)
+      setup <- paste(
+        "hsq_prec = HSquared.loco_relationship_precisions(",
+        "hsq_markers_animal, hsq_groups);"
+      )
+      scan <- paste(
+        "HSquared.loco_mixed_model_marker_scan(y, hsq_X, hsq_Z,",
+        "hsq_prec, hsq_groups,"
+      )
+    }
+    # The GLS information w'Pw scales as 1 / variance. Work in common
+    # units so the engine's absolute collinearity check is independent of
+    # the trait units. Only the effect and its SE need converting back.
+    variance_scale <- max(sigma_a2, sigma_e2)
+    JuliaCall::julia_assign("hsq_variance_scale", variance_scale)
     scan_cmd <- paste(
-      "hsq_ped = HSquared.normalize_pedigree(hsq_id, hsq_sire, hsq_dam);",
-      "hsq_Ainv = HSquared.pedigree_inverse(hsq_ped);",
-      "hsq_scan = HSquared.mixed_model_marker_scan(",
-      "hsq_y, hsq_X, hsq_Z, hsq_Ainv, hsq_markers, hsq_sigma_a2, hsq_sigma_e2;",
-      "marker_ids = hsq_marker_ids);"
-    )
-  } else if (identical(method, "loco")) {
-    # leave-one-group-out: precisions from ANIMAL-level markers (n_animals x
-    # n_animals, the Ainv slot); the scan tests the RECORD-level markers. Reuses
-    # the pedigree fit's variance components (genomic-vs-pedigree scale mismatch
-    # is stated in print()/docs).
-    hs_julia_assign_sparse_csc("hsq_Z", payload$Z)
-    JuliaCall::julia_assign("hsq_markers_animal", markers)
-    JuliaCall::julia_assign("hsq_groups", as.character(marker_groups))
-    JuliaCall::julia_assign("hsq_sigma_a2", as.numeric(sigma_a2))
-    scan_cmd <- paste(
-      "hsq_prec = HSquared.loco_relationship_precisions(",
-      "hsq_markers_animal, hsq_groups);",
-      "hsq_scan = HSquared.loco_mixed_model_marker_scan(",
-      "hsq_y, hsq_X, hsq_Z, hsq_prec, hsq_groups, hsq_markers,",
-      "hsq_sigma_a2, hsq_sigma_e2; marker_ids = hsq_marker_ids);"
-    )
-  } else if (genome_wide) {
-    # relatedness-UNcorrected fixed-effect scan WITH genome-wide permutation
-    # calibration: the exact per-dataset add-one rule (`genome_wide_marker_scan`),
-    # the HSquared.jl REBUILD-gate-validated procedure. The RNG is pinned
-    # (MersenneTwister(seed)) so the permutation null is reproducible.
-    JuliaCall::julia_assign("hsq_nperm", as.integer(n_permutations))
-    JuliaCall::julia_assign("hsq_alpha", 0.05)
-    JuliaCall::julia_assign("hsq_seed", as.integer(seed))
-    scan_cmd <- paste(
-      "import Random;",
-      "hsq_scan = HSquared.genome_wide_marker_scan(",
-      "hsq_y, hsq_X, hsq_markers;",
-      "n_permutations = hsq_nperm, alpha = hsq_alpha, sigma_e2 = hsq_sigma_e2,",
-      "marker_ids = hsq_marker_ids, rng = Random.MersenneTwister(hsq_seed));"
+      setup,
+      "hsq_scan = let v = hsq_variance_scale;",
+      "y = hsq_y ./ sqrt(v);",
+      "HSquared.marker_scan_result_payload(",
+      scan, "hsq_markers, hsq_sigma_a2 / v, hsq_sigma_e2 / v;",
+      "marker_ids = hsq_marker_ids)) end;"
     )
   } else {
-    # relatedness-UNcorrected single-marker (OLS) scan: no Z / Ainv / sigma_a2
+    # relatedness-UNcorrected single-marker (OLS) scan: no Z / Ainv / sigma_a2.
+    # `genome_wide = TRUE` reports the same columns beside `genome_wide_p`.
     JuliaCall::julia_assign("hsq_single_sigma_e2", single_sigma_e2)
     scan_cmd <- paste(
       "hsq_single_scans = [HSquared.single_marker_scan(",
@@ -251,72 +348,179 @@ gwas.hsquared_fit <- function(
       "lod_scores = [only(s.lod_scores) for s in hsq_single_scans]);"
     )
   }
-  gw_dict <- if (genome_wide) {
-    paste(
-      ",\"genome_wide_p_values\" => collect(Float64, hsq_scan.genome_wide_p_values),",
-      "\"genome_wide_threshold\" => hsq_scan.genome_wide_threshold,",
-      "\"genome_wide_p_min\" => hsq_scan.genome_wide_p_min,",
-      "\"n_permutations\" => hsq_scan.n_permutations,",
-      "\"alpha\" => hsq_scan.alpha,",
-      "\"calibration_method\" => string(hsq_scan.calibration.method),",
-      "\"marker_panel_mode\" => string(hsq_scan.calibration.marker_panel_mode)"
-    )
-  } else {
-    ""
-  }
   JuliaCall::julia_command(paste(
     scan_cmd,
     "hsq_gwas_raw = Dict{String,Any}(",
     "\"marker_ids\" => string.(collect(hsq_scan.marker_ids)),",
+    "\"n_markers\" => length(hsq_scan.marker_ids),",
     "\"effects\" => collect(Float64, hsq_scan.effects),",
     "\"standard_errors\" => collect(Float64, hsq_scan.standard_errors),",
     "\"z_scores\" => collect(Float64, hsq_scan.z_scores),",
     "\"chisq\" => collect(Float64, hsq_scan.chisq),",
     "\"p_values\" => collect(Float64, hsq_scan.p_values),",
-    "\"bonferroni\" => collect(Float64, hsq_scan.bonferroni_p_values),",
-    "\"bh\" => collect(Float64, hsq_scan.bh_q_values),",
-    "\"lod\" => collect(Float64, hsq_scan.lod_scores)",
-    gw_dict,
+    "\"bonferroni_p_values\" => collect(Float64, hsq_scan.bonferroni_p_values),",
+    "\"bh_q_values\" => collect(Float64, hsq_scan.bh_q_values),",
+    "\"lod_scores\" => collect(Float64, hsq_scan.lod_scores)",
     ");"
   ))
   raw <- JuliaCall::julia_eval("hsq_gwas_raw")
-  if (identical(method, "single") && !genome_wide) {
-    raw$bonferroni <- stats::p.adjust(raw$p_values, method = "bonferroni")
-    raw$bh <- stats::p.adjust(raw$p_values, method = "BH")
+  if (identical(method, "single")) {
+    raw$bonferroni_p_values <- stats::p.adjust(
+      raw$p_values, method = "bonferroni"
+    )
+    raw$bh_q_values <- stats::p.adjust(raw$p_values, method = "BH")
+  } else {
+    raw$effects <- raw$effects * sqrt(variance_scale)
+    raw$standard_errors <- raw$standard_errors * sqrt(variance_scale)
   }
   if (genome_wide) {
-    # Build the calibration metadata for the per-dataset permutation rule. It has
-    # no per-call empirical type-I (validity is by construction + externally
-    # validated), so `empirical_type1 = NA` and `validation_reference` names the
-    # HSquared.jl type-I-control gate. The chi-square genome-wide threshold is
-    # carried on the LOD scale.
-    raw$calibration <- list(
-      calibration_method = raw$calibration_method %||% "permutation_addone",
-      threshold_scale = "lod",
-      threshold = (raw$genome_wide_threshold %||% NA_real_) / (2 * log(10)),
-      alpha = raw$alpha %||% 0.05,
-      empirical_type1 = NA_real_,
-      marker_panel_mode = raw$marker_panel_mode %||% "real_panel",
-      scan_method = method,
-      n_replicates = raw$n_permutations %||% n_permutations,
-      seed = seed,
-      engine = "HSquared.genome_wide_marker_scan",
-      package_version = as.character(utils::packageVersion("hsquared")),
-      validation_reference = paste0(
-        "HSquared.jl production REBUILD gate ",
-        "(https://github.com/itchyshin/HSquared.jl/blob/main/sim/phase5_qtl_rebuild_production_gate.jl): per-dataset add-one ",
-        "permutation type-I 0.0504/0.0542 at alpha=0.05 (fixed-effect, ",
-        "intercept-only); the (1-alpha) quantile rule is anti-conservative (#202)."
-      )
+    raw$genome_wide_p_values <- genome_wide_raw$genome_wide_p_values
+    calibration$threshold <- hs_gwas_lod_threshold(
+      genome_wide_raw$genome_wide_threshold,
+      genome_wide_raw$chisq,
+      raw$lod_scores,
+      payload$y,
+      sigma_e2
+    )
+    raw$calibration <- calibration
+  }
+  hs_normalize_gwas_result(raw, method = method, marker_ids = marker_ids)
+}
+
+# JuliaCall turns a length-one character vector into a plain Julia string. The
+# engine needs a vector of names also when there is only one marker.
+hs_julia_assign_strings <- function(name, x) {
+  JuliaCall::julia_assign(name, as.character(x))
+  JuliaCall::julia_command(sprintf(
+    "%1$s = %1$s isa AbstractString ? [%1$s] : %1$s;",
+    name
+  ))
+}
+
+# The genome-wide permutation test: the exact per-dataset add-one rule
+# (`genome_wide_marker_scan`), the HSquared.jl REBUILD-gate-validated procedure.
+# It reads the `hsq_*` inputs already assigned in Julia. The RNG is pinned
+# (MersenneTwister(seed)) so the permutation null is reproducible. `chisq` and
+# `genome_wide_threshold` are on the scale of the fit's residual variance.
+hs_gwas_genome_wide_test <- function(n_permutations, seed) {
+  JuliaCall::julia_assign("hsq_nperm", as.integer(n_permutations))
+  JuliaCall::julia_assign("hsq_alpha", 0.05)
+  JuliaCall::julia_assign("hsq_seed", as.integer(seed))
+  JuliaCall::julia_command(paste(
+    "import Random;",
+    "hsq_scan = HSquared.genome_wide_marker_scan(",
+    "hsq_y, hsq_X, hsq_markers;",
+    "n_permutations = hsq_nperm, alpha = hsq_alpha, sigma_e2 = hsq_sigma_e2,",
+    "marker_ids = hsq_marker_ids, rng = Random.MersenneTwister(hsq_seed));",
+    "hsq_genome_wide_raw = Dict{String,Any}(",
+    "\"marker_ids\" => string.(collect(hsq_scan.marker_ids)),",
+    "\"chisq\" => collect(Float64, hsq_scan.chisq),",
+    "\"genome_wide_p_values\" => collect(Float64, hsq_scan.genome_wide_p_values),",
+    "\"genome_wide_threshold\" => hsq_scan.genome_wide_threshold,",
+    "\"n_permutations\" => hsq_scan.n_permutations,",
+    "\"alpha\" => hsq_scan.alpha,",
+    "\"calibration_method\" => string(hsq_scan.calibration.method),",
+    "\"marker_panel_mode\" => string(hsq_scan.calibration.marker_panel_mode));"
+  ))
+  JuliaCall::julia_eval("hsq_genome_wide_raw")
+}
+
+# Calibration metadata for the per-dataset permutation rule. It has no per-call
+# empirical type-I (validity is by construction + externally validated), so
+# `empirical_type1 = NA` and `validation_reference` names the HSquared.jl
+# type-I-control gate. The engine's chi-square threshold is divided by 2 log(10);
+# hs_gwas_lod_threshold() then moves it to the scale of the `lod` column.
+hs_gwas_genome_wide_calibration <- function(raw, n_permutations, seed, marker_ids) {
+  # These rows are joined to a separate OLS scan. Verify the permutation
+  # run itself before attaching the engine's type-I validation reference.
+  expected <- list(
+    marker_ids = marker_ids,
+    calibration_method = "permutation_addone",
+    marker_panel_mode = "fixed",
+    alpha = 0.05,
+    n_permutations = as.double(n_permutations)
+  )
+  for (field in names(expected)) {
+    actual <- raw[[field]]
+    if (is.integer(actual)) {
+      actual <- as.double(actual)
+    }
+    if (!identical(actual, expected[[field]])) {
+      stop("Unexpected GWAS permutation `", field, "`.", call. = FALSE)
+    }
+  }
+  chisq <- raw[["chisq"]]
+  if (
+    !is.numeric(chisq) || length(chisq) != length(marker_ids) ||
+      any(!is.finite(chisq) | chisq < 0)
+  ) {
+    stop("GWAS permutation chisq must be nonnegative, one per marker.", call. = FALSE)
+  }
+  p <- raw[["genome_wide_p_values"]]
+  if (
+    !is.numeric(p) || length(p) != length(marker_ids) ||
+      any(!is.finite(p) | p <= 0 | p > 1) ||
+      any(p != round(p * (1 + n_permutations)) / (1 + n_permutations))
+  ) {
+    stop(
+      "GWAS genome_wide_p_values must contain one add-one p-value per marker.",
+      call. = FALSE
     )
   }
-  hs_normalize_gwas_result(raw, method = method)
+  list(
+    calibration_method = raw$calibration_method,
+    threshold_scale = "lod",
+    threshold = (raw$genome_wide_threshold %||% NA_real_) / (2 * log(10)),
+    alpha = raw$alpha,
+    empirical_type1 = NA_real_,
+    marker_panel_mode = raw$marker_panel_mode,
+    scan_method = "single",
+    n_replicates = raw$n_permutations,
+    seed = seed,
+    engine = "HSquared.genome_wide_marker_scan",
+    package_version = as.character(utils::packageVersion("hsquared")),
+    validation_reference = paste0(
+      "HSquared.jl production REBUILD gate ",
+      "(https://github.com/itchyshin/HSquared.jl/blob/main/sim/phase5_qtl_rebuild_production_gate.jl): per-dataset add-one ",
+      "permutation type-I 0.0504/0.0542 at alpha=0.05 (fixed-effect, ",
+      "intercept-only, unrelated animals with one record each); ",
+      "the (1-alpha) quantile rule is anti-conservative (#202)."
+    )
+  )
+}
+
+# The engine's threshold is a chi-square at the fit's residual variance:
+# threshold * sigma_e2 is the sum of squares a marker must explain (`ssr`). The
+# `lod` column divides by each regression's own residual variance,
+# (sst - ssr) / (n - 2) for an intercept-only design, so the same `ssr` gives
+# chi-square ssr * (n - 2) / (sst - ssr). That rises with `ssr`, so the markers
+# keep their order. When only an exact fit reaches the threshold it has no finite
+# value there, and the largest number stands for it.
+# `chisq` is the engine's column and `lod` the reported one. The last lines
+# keep `lod >= threshold` equal to `chisq >= threshold` at ties, where the two
+# calculations can round differently. Markers tied to within 1e-12 that the
+# engine's rounding put on both sides all reach the new threshold.
+hs_gwas_lod_threshold <- function(threshold, chisq, lod, y, sigma_e2) {
+  ssr <- threshold * sigma_e2
+  sst <- sum((y - mean(y))^2)
+  moved <- if (sst - ssr > 1e-10 * sst) {
+    ssr * (length(y) - 2) / (sst - ssr) / (2 * log(10))
+  } else {
+    .Machine$double.xmax
+  }
+  reached <- chisq >= threshold
+  tied <- abs(chisq - threshold) <= 1e-12 * threshold
+  if (any(reached & tied)) {
+    reached <- reached | tied
+  }
+  moved <- max(moved, lod[!reached] * (1 + .Machine$double.eps))
+  min(moved, lod[reached])
 }
 
 # A gwas() fit must be the default univariate Gaussian pedigree animal model:
 # it reuses the fit's pedigree relationship and additive/residual variance
 # components for a relatedness-corrected scan.
-hs_validate_gwas_fit <- function(object) {
+hs_validate_gwas_fit <- function(object, uses_variances = TRUE) {
   family <- object$spec$family$family %||% "gaussian"
   if (!identical(family, "gaussian")) {
     stop(
@@ -358,6 +562,23 @@ hs_validate_gwas_fit <- function(object) {
       "`gwas()` needs a fit reporting `animal` and `residual` variance ",
       "components; multivariate, genomic, single-step, SNP-BLUP, and ",
       "second-effect fits are not supported.",
+      call. = FALSE
+    )
+  }
+  # A fit with animal and residual plus another variance would be scanned on
+  # animal and residual alone; refuse it instead of dropping the extra variance.
+  # The plain single-marker scan reads neither variance, so it is not refused.
+  ignored <- setdiff(as.character(vc$component), c("animal", "residual"))
+  if (uses_variances && length(ignored) > 0L) {
+    stop(
+      "`gwas()` uses only the `animal` and `residual` variances. This fit ",
+      "also has ",
+      paste0("`", ignored, "`", collapse = ", "),
+      ", which the scan would ignore, so its standard errors and p-values ",
+      "could be too small. Use a fit with only the animal effect instead, ",
+      "for example `y ~ animal(1 | id, pedigree = ped)`; the variance you left ",
+      "out then goes into the animal variance, the residual, or both, so do ",
+      "not read heritability from the animal-only fit.",
       call. = FALSE
     )
   }
@@ -412,6 +633,69 @@ hs_validate_gwas_genome_wide_design <- function(X) {
   )
 }
 
+# The permutation test treats records as interchangeable, so genome_wide = TRUE
+# needs one record per animal and no two recorded animals with an additive
+# relationship above 0: no shared ancestor, and neither an ancestor of the other.
+# Records are taken in order. The first one that is related to an earlier one
+# stops the walk, and is named with the earliest record it is related to.
+hs_validate_gwas_genome_wide_records <- function(Z, pedigree) {
+  entries <- Matrix::summary(methods::as(
+    methods::as(Z, "CsparseMatrix"),
+    "generalMatrix"
+  ))
+  entries <- entries[entries$x != 0, ]
+  animals <- entries$j[order(entries$i)]
+  ids <- as.character(pedigree$id)
+  repeated <- anyDuplicated(animals)
+  if (repeated > 0L) {
+    stop(
+      "`genome_wide = TRUE` needs one record per animal and unrelated ",
+      "animals. Animal `",
+      ids[[animals[[repeated]]]],
+      "` has more than one record. The permutation test treats records as ",
+      "interchangeable, so with repeated records it reports too many false ",
+      "positives. Use `method = \"mixed\"` and read its `bonferroni_p` column ",
+      "instead.",
+      call. = FALSE
+    )
+  }
+  # Every unknown-parent code matches no ID and becomes NA. Matching by ID does
+  # not depend on parents being listed before their offspring.
+  sire <- match(as.character(pedigree$sire), ids)
+  dam <- match(as.character(pedigree$dam), ids)
+  # `reached[a]` is the record whose animal is, or descends from, animal `a`.
+  # Until a related pair appears the records share nobody, so each animal is
+  # walked once, and an animal already reached needs no walk past it.
+  reached <- integer(length(ids))
+  for (record in seq_along(animals)) {
+    line <- animals[[record]]
+    related <- integer()
+    while (length(line) > 0L) {
+      owner <- reached[line]
+      related <- c(related, owner[owner != 0L & owner != record])
+      line <- unique(line[owner == 0L])
+      reached[line] <- record
+      line <- c(sire[line], dam[line])
+      line <- line[!is.na(line)]
+    }
+    if (length(related) > 0L) {
+      stop(
+        "`genome_wide = TRUE` needs one record per animal and unrelated ",
+        "animals. Animals `",
+        ids[[animals[[min(related)]]]],
+        "` and `",
+        ids[[animals[[record]]]],
+        "` are related in the pedigree. The permutation test treats records ",
+        "as interchangeable, so with related animals it reports too many false ",
+        "positives. Use `method = \"mixed\"` and read its `bonferroni_p` column ",
+        "instead.",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(TRUE)
+}
+
 hs_validate_gwas_markers <- function(markers, payload) {
   if (is.null(markers)) {
     stop("`markers` is required.", call. = FALSE)
@@ -463,6 +747,9 @@ hs_validate_gwas_markers <- function(markers, payload) {
   if (any(!is.finite(markers))) {
     stop("`markers` must contain only finite dosages.", call. = FALSE)
   }
+  if (any(markers < 0 | markers > 2)) {
+    stop("`markers` must contain dosages in [0, 2].", call. = FALSE)
+  }
   storage.mode(markers) <- "double"
   markers
 }
@@ -477,11 +764,22 @@ hs_gwas_marker_ids <- function(marker_ids, markers) {
         call. = FALSE
       )
     }
-    return(as.character(marker_ids))
+    return(hs_gwas_labels(marker_ids, "marker_ids"))
   }
   labels <- colnames(markers)
   if (is.null(labels) || length(labels) != ncol(markers)) {
     labels <- as.character(seq_len(ncol(markers)))
+  }
+  hs_gwas_labels(labels, "colnames")
+}
+
+hs_gwas_labels <- function(x, field) {
+  if (anyNA(x)) {
+    stop("`", field, "` must not contain missing values.", call. = FALSE)
+  }
+  labels <- as.character(x)
+  if (any(!nzchar(trimws(labels)))) {
+    stop("`", field, "` must not contain empty labels.", call. = FALSE)
   }
   labels
 }
@@ -520,7 +818,7 @@ hs_gwas_marker_groups <- function(marker_groups, markers, method) {
     stop("`marker_groups` must not contain missing labels.", call. = FALSE)
   }
   groups <- as.character(marker_groups)
-  if (any(!nzchar(groups))) {
+  if (any(!nzchar(trimws(groups)))) {
     stop("`marker_groups` must not contain empty labels.", call. = FALSE)
   }
   if (length(unique(groups)) < 2L) {
@@ -533,30 +831,66 @@ hs_gwas_marker_groups <- function(marker_groups, markers, method) {
   groups
 }
 
-hs_normalize_gwas_result <- function(raw, method = "mixed") {
+hs_normalize_gwas_result <- function(raw, method = "mixed", marker_ids = NULL) {
+  # Never let data.frame() recycle a shortened statistic across marker rows.
+  ids <- hs_gwas_labels(raw[["marker_ids"]], "marker_ids")
+  n <- length(ids)
+  if (n == 0L || (!is.null(marker_ids) && !identical(ids, as.character(marker_ids)))) {
+    stop("GWAS marker_ids must match the supplied marker order.", call. = FALSE)
+  }
+  count <- raw[["n_markers"]]
+  if (!is.null(count) && (!is.numeric(count) || !isTRUE(count == n))) {
+    stop("GWAS n_markers must match the marker count.", call. = FALSE)
+  }
+  # Use exact names for the Julia payload and the earlier short bridge names.
+  column <- function(field, alias = NULL, lower = -Inf, upper = Inf) {
+    x <- raw[[field]]
+    if (is.null(x) && !is.null(alias)) {
+      x <- raw[[alias]]
+    }
+    if (!is.numeric(x) || length(x) != n || !is.null(dim(x)) || any(!is.finite(x))) {
+      stop("GWAS ", field, " needs one finite value per marker.", call. = FALSE)
+    }
+    if (any(x < lower | x > upper)) {
+      stop("GWAS ", field, " contains out-of-range marker values.", call. = FALSE)
+    }
+    as.numeric(x)
+  }
+  se <- column("standard_errors")
+  if (any(se <= 0)) {
+    stop("GWAS standard_errors must be positive for every marker.", call. = FALSE)
+  }
   out <- data.frame(
-    marker = as.character(raw$marker_ids),
-    effect = as.numeric(raw$effects),
-    se = as.numeric(raw$standard_errors),
-    z = as.numeric(raw$z_scores),
-    chisq = as.numeric(raw$chisq),
-    p_value = as.numeric(raw$p_values),
-    bonferroni_p = as.numeric(raw$bonferroni),
-    bh_qvalue = as.numeric(raw$bh),
-    lod = as.numeric(raw$lod),
+    marker = ids,
+    effect = column("effects"),
+    se = se,
+    z = column("z_scores"),
+    chisq = column("chisq", lower = 0),
+    p_value = column("p_values", lower = 0, upper = 1),
+    bonferroni_p = column("bonferroni_p_values", "bonferroni", 0, 1),
+    bh_qvalue = column("bh_q_values", "bh", 0, 1),
+    lod = column("lod_scores", "lod", lower = 0),
     stringsAsFactors = FALSE
   )
-  if (!is.null(raw$genome_wide_p_values)) {
-    # genome-wide-calibrated add-one p (per marker), from the per-dataset
-    # permutation null; the marker order matches the scan rows.
-    out$genome_wide_p <- as.numeric(raw$genome_wide_p_values)
+  calibration <- hs_validate_gwas_calibration_metadata(
+    raw[["calibration"]],
+    scan_method = method
+  )
+  add_one <- identical(calibration$calibration_method, "permutation_addone")
+  has_p <- !is.null(raw[["genome_wide_p_values"]])
+  if (add_one != has_p || (has_p && method != "single")) {
+    stop(
+      "GWAS genome-wide p-values require matching single-marker add-one calibration.",
+      call. = FALSE
+    )
+  }
+  if (has_p) {
+    out$genome_wide_p <- column(
+      "genome_wide_p_values", lower = 1 / (1 + calibration$n_replicates), upper = 1
+    )
   }
   class(out) <- c("hs_gwas", "data.frame")
   attr(out, "scan_method") <- method
-  calibration <- hs_validate_gwas_calibration_metadata(
-    raw$calibration %||% NULL,
-    scan_method = method
-  )
   if (!is.null(calibration)) {
     attr(out, "calibration") <- calibration
   }
@@ -777,14 +1111,23 @@ print.hs_gwas <- function(x, ...) {
     if ("genome_wide_p" %in% names(x)) {
       cal <- attr(x, "calibration")
       cat(
-        "  The `genome_wide_p` column IS genome-wide calibrated: the exact\n"
+        "  The `genome_wide_p` column IS genome-wide calibrated for unrelated\n"
       )
       cat(
-        "  per-dataset add-one permutation p (HSquared.jl `genome_wide_marker_scan`,\n"
+        "  animals with one record each, as far as the pedigree shows. Relatives\n"
+      )
+      cat(
+        "  missing from the pedigree are not detected. It is the exact per-dataset\n"
+      )
+      cat(
+        "  add-one permutation p (HSquared.jl `genome_wide_marker_scan`,\n"
       )
       cat(sprintf(
-        "  %s, type-I-control validated). Significant when genome_wide_p <= %.2g.\n",
-        cal$calibration_method %||% "permutation_addone",
+        "  %s, type-I-control validated).\n",
+        cal$calibration_method %||% "permutation_addone"
+      ))
+      cat(sprintf(
+        "  Significant when genome_wide_p <= %.2g.\n",
         cal$alpha %||% 0.05
       ))
       cat(
@@ -799,7 +1142,10 @@ print.hs_gwas <- function(x, ...) {
         "  only). Pass `genome_wide = TRUE` for a calibrated `genome_wide_p`\n"
       )
       cat(
-        "  column. Do not report genome-wide significance from the nominal p's.\n"
+        "  column, for unrelated animals with one record each. Do not report\n"
+      )
+      cat(
+        "  genome-wide significance from the nominal p's.\n"
       )
     }
     out <- x

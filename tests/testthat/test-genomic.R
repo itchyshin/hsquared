@@ -287,6 +287,65 @@ test_that("the explicit supplied-Ginv route fits [live]", {
   )
 })
 
+test_that("genomic route logLik equals the direct engine REML logLik at its variance components [live] (#361)", {
+  hs_skip_live_julia()
+  testthat::skip_if_not(
+    hsquared:::hs_julia_bridge_available(),
+    "JuliaCall, Julia, and local HSquared.jl are required for live GREML."
+  )
+
+  set.seed(5)
+  na <- 8
+  ids <- paste0("g", seq_len(na))
+  m <- matrix(stats::rbinom(na * 60, 2, 0.3), na, 60)
+  mc <- scale(m, scale = FALSE)
+  g <- tcrossprod(mc)
+  g <- g / mean(diag(g)) + diag(na) * 0.01
+  Ginv <- solve(g)
+  dimnames(Ginv) <- list(ids, ids)
+
+  n <- 24
+  rec <- rep(ids, length.out = n)
+  dat <- data.frame(y = 3 + stats::rnorm(n, 0, 1), id = rec)
+
+  fit <- hsquared(
+    y ~ genomic(1 | id, Ginv = Ginv),
+    data = dat,
+    family = stats::gaussian(),
+    control = hs_control(
+      engine = "julia",
+      engine_control = list(target = "genomic")
+    )
+  )
+  vc <- variance_components(fit)
+  vg <- vc$estimate[vc$component == "genomic"]
+  ve <- vc$estimate[vc$component == "residual"]
+  expect_true(is.finite(vg) && vg > 0 && is.finite(ve) && ve > 0)
+
+  # The engine evaluated directly at the R route's own variance components:
+  # same y, X, Z, Ginv, no bridge.
+  X <- matrix(1, n, 1)
+  Z <- matrix(0, n, na)
+  Z[cbind(seq_len(n), match(rec, ids))] <- 1
+  JuliaCall::julia_assign("hsq_g_y", dat$y)
+  JuliaCall::julia_assign("hsq_g_X", X)
+  JuliaCall::julia_assign("hsq_g_Z", Z)
+  JuliaCall::julia_assign("hsq_g_Ginv", unname(Ginv))
+  JuliaCall::julia_assign("hsq_g_vg", vg)
+  JuliaCall::julia_assign("hsq_g_ve", ve)
+  engine_ll <- JuliaCall::julia_eval(paste(
+    "HSquared.sparse_reml_loglik(",
+    "HSquared.animal_model_spec(hsq_g_y, hsq_g_X, hsq_g_Z, hsq_g_Ginv;",
+    "method = :REML), hsq_g_vg, hsq_g_ve).loglik"
+  ))
+
+  expect_equal(
+    as.numeric(stats::logLik(fit)),
+    as.numeric(engine_ll),
+    tolerance = 1e-8
+  )
+})
+
 test_that("one-record genomic bridge surfaces a scientific lower endpoint [live]", {
   hs_skip_live_julia()
   testthat::skip_if_not(
@@ -433,6 +492,10 @@ test_that("marker-based genomic builds a markers bridge payload", {
       relationship_scale = "K_lambda"
     )
   )
+  expect_identical(
+    payload$relationship_provenance$construction_fingerprint,
+    NA_character_
+  )
 })
 
 test_that("supplied-Ginv genomic still builds a supplied bridge payload", {
@@ -460,6 +523,10 @@ test_that("supplied-Ginv genomic still builds a supplied bridge payload", {
   expect_true(is.na(payload$relationship_provenance$allele_frequency_source))
   expect_true(is.na(payload$relationship_provenance$ridge))
   expect_true(is.na(payload$relationship_provenance$scale_denominator))
+  expect_identical(
+    payload$relationship_provenance$construction_fingerprint,
+    NA_character_
+  )
 })
 
 test_that("genomic() takes exactly one of Ginv or markers", {
@@ -668,12 +735,30 @@ test_that("genomic provenance normalizer enforces the frozen contract", {
     id_order_fingerprint = sha("a"),
     marker_content_fingerprint = sha("b"),
     kernel_fingerprint = sha("c"),
-    precision_fingerprint = sha("d")
+    precision_fingerprint = sha("d"),
+    construction_fingerprint = sha("9")
   )
   expect_equal(
     hsquared:::hs_normalize_genomic_provenance(marker),
     marker
   )
+
+  # An engine that does not send the construction fingerprint gives NA.
+  older <- marker
+  older$construction_fingerprint <- NULL
+  expect_identical(
+    hsquared:::hs_normalize_genomic_provenance(older)$construction_fingerprint,
+    NA_character_
+  )
+  for (bad in list("not-a-sha", "", toupper(sha("a")), sub("9$", "", sha("9")))) {
+    mutated <- marker
+    mutated$construction_fingerprint <- bad
+    expect_error(
+      hsquared:::hs_normalize_genomic_provenance(mutated),
+      "construction fingerprint must be a lowercase SHA-256",
+      fixed = TRUE
+    )
+  }
 
   mutated <- marker
   mutated$ridge <- 0.02
@@ -720,11 +805,25 @@ test_that("genomic provenance normalizer enforces the frozen contract", {
     id_order_fingerprint = sha("e"),
     marker_content_fingerprint = NA_character_,
     kernel_fingerprint = NA_character_,
-    precision_fingerprint = sha("f")
+    precision_fingerprint = sha("f"),
+    construction_fingerprint = NA_character_
   )
   expect_equal(
     hsquared:::hs_normalize_genomic_provenance(supplied),
     supplied
+  )
+  older <- supplied
+  older$construction_fingerprint <- NULL
+  expect_equal(
+    hsquared:::hs_normalize_genomic_provenance(older),
+    supplied
+  )
+  mutated <- supplied
+  mutated$construction_fingerprint <- sha("9")
+  expect_error(
+    hsquared:::hs_normalize_genomic_provenance(mutated),
+    "must leave its construction",
+    fixed = TRUE
   )
   mutated <- supplied
   mutated$ridge <- 0.01
@@ -1208,5 +1307,13 @@ test_that("frozen activation fixture matches base R and both public routes [live
   expect_equal(
     fit_markers$result$relationship_provenance$precision_fingerprint,
     fit_q$result$relationship_provenance$precision_fingerprint
+  )
+  expect_match(
+    fit_markers$result$relationship_provenance$construction_fingerprint,
+    "^[0-9a-f]{64}$"
+  )
+  expect_identical(
+    fit_q$result$relationship_provenance$construction_fingerprint,
+    NA_character_
   )
 })

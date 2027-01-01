@@ -222,6 +222,12 @@ test_that("README and Getting started agree on install, Julia 1.10, and PATH", {
     text <- paste(readLines(page, warn = FALSE), collapse = "\n")
     expect_match(
       text,
+      'install.packages("hsquared")',
+      fixed = TRUE,
+      info = page
+    )
+    expect_match(
+      text,
       'remotes::install_github("itchyshin/hsquared")',
       fixed = TRUE,
       info = page
@@ -674,8 +680,12 @@ test_that("fitting-models later examples define their data and validate", {
   ))
 
   g_dat <- data.frame(id = dat$id, y = dat$weight)
-  Ginv <- diag(nrow(g_dat))
-  dimnames(Ginv) <- list(g_dat$id, g_dat$id)
+  set.seed(1)
+  M <- matrix(rbinom(nrow(g_dat) * 50, 2, 0.4), nrow = nrow(g_dat))
+  W <- scale(M, scale = FALSE)
+  G <- tcrossprod(W) / mean(rowSums(W^2)) + diag(0.05, nrow(g_dat))
+  dimnames(G) <- list(g_dat$id, g_dat$id)
+  Ginv <- solve(G)
   expect_no_error(hsquared(
     y ~ genomic(1 | id, Ginv = Ginv),
     data = g_dat,
@@ -702,6 +712,44 @@ test_that("fitting-models later examples define their data and validate", {
     data = mv_dat,
     control = v
   ))
+})
+
+test_that("fitting-models genomic GREML example does not use an unidentified G = I kernel", {
+  vignette <- testthat::test_path(
+    "..",
+    "..",
+    "vignettes",
+    "articles",
+    "fitting-models.Rmd"
+  )
+  skip_if_not(file.exists(vignette), "source vignette not present")
+  text <- paste(readLines(vignette, warn = FALSE), collapse = "\n")
+  start <- regexpr("## Genomic GREML", text, fixed = TRUE)
+  expect_true(start > 0L)
+  rest <- substring(text, start)
+  nxt <- regexpr("\n## ", substring(rest, 16L), fixed = TRUE)
+  section <- if (nxt > 0L) substring(rest, 1L, 15L + nxt) else rest
+
+  expect_no_match(section, "Ginv <- diag", fixed = TRUE)
+  expect_match(section, "only the sum of the two", fixed = TRUE)
+  expect_match(section, "Ginv <- solve(G)", fixed = TRUE)
+
+  # Run the article's own kernel. With an intercept, sigma2_g and sigma2_e are
+  # separable only if G is not proportional to I on contrasts of the records.
+  lines <- strsplit(section, "\n", fixed = TRUE)[[1L]]
+  from <- grep("^set.seed", lines)[1L]
+  to <- grep("^Ginv <- solve", lines)[1L]
+  env <- new.env()
+  env$g_dat <- data.frame(id = paste0("a", 1:8), y = 1:8)
+  eval(parse(text = lines[from:to]), env)
+  spread <- function(G) {
+    n <- nrow(G)
+    K <- qr.Q(qr(cbind(1, diag(n)[, -1L])))[, -1L]
+    diff(range(eigen(crossprod(K, G %*% K), symmetric = TRUE)$values))
+  }
+  expect_gt(spread(env$G), 0.1)
+  expect_lt(spread(diag(8)), 1e-12)
+  expect_lt(spread(0.75 * diag(8) + 0.25), 1e-12)
 })
 
 test_that("hsquared#270: interval and SE pages name warn-and-return, not omission", {

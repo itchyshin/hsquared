@@ -574,3 +574,20 @@ notebooks informed the terminology and comparator cautions. They are
 `UNVERIFIED` until grounded in primary manuals, repository code, or executable
 evidence. The live repositories and exact runs control every gate in this
 document.
+
+## Amendment, 2026-12-23: fingerprint of the inputs
+
+Approved by the owner on 2026-12-23. The text above is unchanged.
+
+`K_lambda` and `Q_lambda` are computed, so their digests can differ between
+computers when the matrices agree to rounding. They stay as records of one run.
+The provenance gains one last field, `construction_fingerprint`:
+
+- for markers, a SHA-256 under the kind tag `construction` of the recipe
+  version, `id_order_fingerprint`, `marker_content_fingerprint`,
+  `relationship_method`, `allele_frequency_source` and `ridge`, in that order;
+- for a supplied `Ginv`, `NA`, because its `precision_fingerprint` is already a
+  digest of an input.
+
+Compare fits from two computers by this field. Compare matrices within a
+tolerance, never by digest.

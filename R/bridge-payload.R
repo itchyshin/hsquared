@@ -384,7 +384,8 @@ hs_build_relinv_bridge_payload <- function(spec, primary) {
       id_order_fingerprint = NA_character_,
       marker_content_fingerprint = NA_character_,
       kernel_fingerprint = NA_character_,
-      precision_fingerprint = NA_character_
+      precision_fingerprint = NA_character_,
+      construction_fingerprint = NA_character_
     )
   } else if (identical(payload_source, "supplied_Ginv")) {
     list(
@@ -397,7 +398,8 @@ hs_build_relinv_bridge_payload <- function(spec, primary) {
       id_order_fingerprint = NA_character_,
       marker_content_fingerprint = NA_character_,
       kernel_fingerprint = NA_character_,
-      precision_fingerprint = NA_character_
+      precision_fingerprint = NA_character_,
+      construction_fingerprint = NA_character_
     )
   } else {
     NULL

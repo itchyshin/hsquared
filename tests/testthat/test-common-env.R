@@ -423,3 +423,46 @@ test_that("hsquared fits the opt-in common-environment model", {
     expect_match(attr(ci, "interpretation"), "variance ratio", fixed = TRUE)
   }
 })
+
+test_that("a bare (1 | group) term cannot be combined with a second named effect", {
+  ped <- data.frame(
+    id = c("a", "b", "c", "d"),
+    sire = c(NA, NA, "a", "a"),
+    dam = c(NA, NA, "b", "b")
+  )
+  dat <- data.frame(
+    y = c(1, 2, 3, 4),
+    id = c("a", "b", "c", "d"),
+    litter = c("l1", "l1", "l2", "l2"),
+    cage = c("c1", "c2", "c1", "c2"),
+    dam = c("b", "b", "a", "a")
+  )
+  build <- function(formula) {
+    hsquared:::hs_build_model_spec(
+      formula,
+      data = dat,
+      family = stats::gaussian(),
+      REML = TRUE
+    )
+  }
+
+  # Each of these used to be accepted, and the fit silently dropped (1 | cage).
+  for (f in list(
+    y ~ 1 + animal(1 | id, pedigree = ped) + common_env(1 | litter) + (1 | cage),
+    y ~ 1 + animal(1 | id, pedigree = ped) + permanent(1 | id) + (1 | cage),
+    y ~ 1 + animal(1 | id, pedigree = ped) + maternal_genetic(1 | dam) +
+      (1 | cage)
+  )) {
+    err <- expect_error(build(f), class = "hsquared_unsupported_syntax")
+    expect_match(conditionMessage(err), "cannot be combined", fixed = TRUE)
+    expect_match(conditionMessage(err), "multi_effect", fixed = TRUE)
+  }
+
+  # Each term on its own is still accepted.
+  spec_iid <- build(y ~ 1 + animal(1 | id, pedigree = ped) + (1 | cage))
+  expect_named(spec_iid$random, c("animal", "iid_effects"))
+  spec_env <- build(
+    y ~ 1 + animal(1 | id, pedigree = ped) + common_env(1 | litter)
+  )
+  expect_named(spec_env$random, c("animal", "common_env"))
+})

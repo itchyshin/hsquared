@@ -306,7 +306,9 @@ unstructured model with three or more traits has six or more genetic
 covariance parameters and can stop at that cap with \code{converged = FALSE};
 the heritability is then not an estimate and must not be reported. Retry
 with a larger cap, for example
-\code{engine_control = list(target = "multivariate", iterations = 10000)}.
+\code{engine_control = list(target = "multivariate", iterations = 10000)}; a
+factor-analytic fit must keep its other entries (\code{genetic_structure}, \code{rank}
+and \code{julia_project}) as well, or it refits a different model.
 \code{genetic_structure} accepts \code{"unstructured"}, \code{"diagonal"}, and a bounded
 \code{"factor_analytic"} opt-in. \code{"diagonal"} fixes off-diagonal genetic
 covariances at zero. FA requires exactly four complete Gaussian traits,
@@ -395,9 +397,10 @@ component at or near zero.}
 
 \item{se_method}{Which information matrix the asymptotic standard errors
 (and the delta-method heritability interval) are built from. \code{"ai"}
-(default) uses the average-information matrix: the matrix AI-REML
-optimises with, and what ASReml, WOMBAT, BLUPF90 and DMU report, so
-\code{hsquared} SEs match theirs. \code{"observed"} uses the observed information,
+(default) uses the average-information matrix, the matrix AI-REML
+optimises with. ASReml-R is the only program these SEs were tested
+against: they matched on one data set (a repeated-records animal model).
+\code{"observed"} uses the observed information,
 the finite-difference Hessian of the REML log-likelihood: the quantity a
 large-sample Bayesian posterior SD tracks, at the cost of extra
 likelihood evaluations (about 12 for one random effect, 24 for two). Both are

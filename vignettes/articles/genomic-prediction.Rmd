@@ -177,7 +177,11 @@ The frozen construction uses sample allele frequencies
 \(p_j=\operatorname{mean}(M_{\cdot j})/2\), unweighted VanRaden method 1,
 \(G=WW'/k\), and \(K_\lambda=G+0.01I\); the REML solver receives
 \(Q_\lambda=K_\lambda^{-1}\). The fit carries engine-generated SHA-256
-fingerprints for ID order, marker content, `K_lambda`, and `Q_lambda`.
+fingerprints for ID order, marker content, `K_lambda`, and `Q_lambda`, and a
+`construction_fingerprint` of the inputs and the recipe. To compare fits from two
+computers use the construction fingerprint: the `K_lambda` and `Q_lambda`
+fingerprints hash every bit of computed matrices, so they may differ between
+computers when the matrices agree to rounding.
 `heritability(fit_marker_g)` labels its coefficient
 `genomic_variance_ratio = sigma_g2 / (sigma_g2 + sigma_e2)` on `K_lambda`: the
 genomic variance-component ratio on the declared relationship scale. It is not
@@ -330,11 +334,18 @@ no realistic-LD production calibration and no external scan comparator. A
 `gwas(fit, markers, method = "single", genome_wide = TRUE)` adds a
 `genome_wide_p` column from an exact per-dataset add-one permutation rule
 (fixed-effect / intercept-only scope; rejected for `method = "mixed"`/`"loco"`;
-experimental, validation-scale, not the default). The relatedness-corrected
-`mixed` and leave-one-group-out `loco` (`marker_groups =`) scans stay
-uncalibrated. The Julia lane also has a fixed-marker-panel type-I smoke harness
-(HSquared.jl PR #134). Do not report genome-wide significance from the nominal
-p-value columns.
+experimental, validation-scale, not the default). It is for unrelated animals
+with one record each, as far as the pedigree shows: `gwas()` stops when two
+animals with records are related or an animal has more than one record, because
+the permutation test then reports too many false positives (see `?gwas`).
+Relatives missing from the pedigree are not detected. With unrelated animals and
+one record each a default fit is usually refused as not converged, so supply the
+variances (see `?gwas`). The nominal columns beside `genome_wide_p` are those of
+the plain `method = "single"` scan.
+The relatedness-corrected `mixed` and leave-one-group-out `loco`
+(`marker_groups =`) scans stay uncalibrated. The Julia lane also has a
+fixed-marker-panel type-I smoke harness (HSquared.jl PR #134). Do not report
+genome-wide significance from the nominal p-value columns.
 
 `gwas_table(scan)` and `lod_scores(scan)` are thin views of the already-computed
 `hs_gwas` result. Fit-level tabular `gwas_table()` / `qtl_table()` /

@@ -182,9 +182,7 @@ test_that("metafounder formula= is rejected and is not described as planned", {
 
 test_that("bivariate cbind reports the dense-cell refusal", {
   skip_if_not(
-    hsquared:::hs_julia_bridge_available(
-      "/Users/z3437171/local-scratch/hsqjl-sweep-cleanup-20261004"
-    ),
+    hsquared:::hs_julia_bridge_available(),
     "Julia bridge is not available for the dense-cell refusal"
   )
   ped <- data.frame(
@@ -203,10 +201,7 @@ test_that("bivariate cbind reports the dense-cell refusal", {
       data = dat,
       control = hs_control(
         engine = "fit",
-        engine_control = list(
-          max_dense_cells = 1,
-          julia_project = "/Users/z3437171/local-scratch/hsqjl-sweep-cleanup-20261004"
-        )
+        engine_control = list(max_dense_cells = 1)
       )
     ),
     "max_dense_cells"
