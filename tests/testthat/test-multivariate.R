@@ -752,37 +752,29 @@ test_that("optional sommer comparator matches the Phase 4 diagonal-residual targ
   long <- long[with(long, order(trait, .record_index)), ]
   row.names(long) <- NULL
 
-  fit <- tryCatch(
-    sommer::mmes(
-      value ~ trait + trait:x - 1,
+  inputs <- hs_sommer_pedigree(A, iterations = 80L)
+  Gu <- inputs$Gu
+  fit <- do.call(sommer::mmes, c(
+    list(
+      fixed = value ~ trait + trait:x - 1,
       random = ~ sommer::vsm(
         sommer::usm(trait),
         sommer::ism(animal),
-        Gu = A
+        Gu = Gu
       ),
       rcov = ~ sommer::vsm(sommer::dsm(trait), sommer::ism(units)),
-      data = long,
-      verbose = FALSE,
-      dateWarning = FALSE,
-      nIters = 80L
+      data = long
     ),
-    error = function(e) e
-  )
-  if (inherits(fit, "error")) {
-    testthat::skip(paste(
-      "sommer multivariate comparator API did not fit this fixture:",
-      conditionMessage(fit)
-    ))
-  }
+    inputs$args
+  ))
   expect_true(isTRUE(fit$convergence))
 
+  # Older versions call the residual "units", newer ones print the formula.
   genetic_i <- grep("animal", names(fit$theta), fixed = TRUE)
-  residual_i <- match("units", names(fit$theta))
-  if (length(genetic_i) != 1L || is.na(residual_i)) {
-    testthat::skip(
-      "sommer theta layout changed; comparator extraction needs review."
-    )
-  }
+  residual_i <- grep("units", names(fit$theta), fixed = TRUE)
+  expect_length(genetic_i, 1L)
+  expect_length(residual_i, 1L)
+  expect_false(identical(genetic_i, residual_i))
 
   Ghat <- as.matrix(fit$theta[[genetic_i]])
   Rhat <- as.matrix(fit$theta[[residual_i]])

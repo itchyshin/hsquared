@@ -835,30 +835,33 @@ test_that("hsquared's R REML reference recovers the published gryphon estimates"
   expect_equal(ve, pub[["sigma_e2"]], tolerance = 0.02)
   expect_equal(h2, pub[["h2"]], tolerance = 0.02)
 
-  # Optional two-sided agreement against the external sommer package, robust to
-  # sommer API churn (skip the agreement leg if its API differs, do not fail).
+  # When sommer is installed, a failed comparator must be visible.
   if (requireNamespace("sommer", quietly = TRUE)) {
-    m <- tryCatch(
-      {
-        d2 <- dat
-        d2$ANIMAL <- factor(as.character(d2$ANIMAL))
-        sommer::mmes(
-          BWT ~ 1,
-          random = ~ sommer::vsm(sommer::ism(ANIMAL), Gu = A),
-          data = d2,
-          verbose = FALSE
-        )
-      },
-      error = function(e) NULL
-    )
-    if (!is.null(m)) {
-      # Maintainer-signed-off V1-COMPARATORS band (2026-06-13): variance
-      # components within ~1-2% relative, h2 within ~0.01-0.02 absolute.
-      sv <- sort(as.numeric(unlist(m$theta)))
-      expect_equal(sv[1], min(va, ve), tolerance = 0.02)
-      expect_equal(sv[2], max(va, ve), tolerance = 0.02)
-      expect_lt(abs(sv[1] / sum(sv) - va / (va + ve)), 0.02)
-    }
+    d2 <- dat
+    d2$ANIMAL <- factor(as.character(d2$ANIMAL))
+    inputs <- hs_sommer_pedigree(A, iterations = 50L, Ainv = Ainv)
+    Gu <- inputs$Gu
+    m <- do.call(sommer::mmes, c(
+      list(
+        fixed = BWT ~ 1,
+        random = ~ sommer::vsm(sommer::ism(ANIMAL), Gu = Gu),
+        rcov = ~ sommer::vsm(sommer::ism(units)),
+        data = d2
+      ),
+      inputs$args
+    ))
+    expect_true(isTRUE(m$convergence))
+    # V1-COMPARATORS (2026-06-13). Match by effect so a swap cannot pass.
+    animal_i <- grep("ANIMAL", names(m$theta), fixed = TRUE)
+    units_i <- grep("units", names(m$theta), fixed = TRUE)
+    expect_length(animal_i, 1L)
+    expect_length(units_i, 1L)
+    expect_false(identical(animal_i, units_i))
+    sv <- as.numeric(unlist(m$theta[c(animal_i, units_i)]))
+    expect_length(sv, 2L)
+    expect_equal(sv[1], va, tolerance = 0.02)
+    expect_equal(sv[2], ve, tolerance = 0.02)
+    expect_lt(abs(sv[1] / sum(sv) - va / (va + ve)), 0.02)
   }
 })
 

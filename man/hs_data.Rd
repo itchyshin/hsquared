@@ -45,7 +45,10 @@ expression feature columns. When supplied, the column must exist in
 to phenotype records. When supplied, the column must exist in both
 \code{phenotypes} and \code{environment}.}
 
-\item{id}{Name of the individual ID column in \code{phenotypes}.}
+\item{id}{Name of the individual ID column in \code{phenotypes}. Numeric IDs
+use decimal notation when matched to pedigree IDs and matrix row names.
+For example, numeric \code{100000} matches \code{"100000"}. Use character IDs or
+factor labels to keep literal names such as \code{"1e+05"} or \code{"0100000"}.}
 }
 \value{
 An \code{hs_data} object.

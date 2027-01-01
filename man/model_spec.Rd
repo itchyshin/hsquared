@@ -27,7 +27,9 @@ REML.}
 \item{...}{Reserved for future arguments.}
 }
 \value{
-An \code{"hs_model_spec"} object.
+An \code{"hs_model_spec"} object. \code{dimensions$observations} counts
+records. A row with several traits counts once, including when a trait
+value is missing.
 }
 \description{
 \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}}

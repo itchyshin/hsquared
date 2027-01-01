@@ -21,7 +21,9 @@
 #'   REML.
 #' @param ... Reserved for future arguments.
 #'
-#' @return An `"hs_model_spec"` object.
+#' @return An `"hs_model_spec"` object. `dimensions$observations` counts
+#'   records. A row with several traits counts once, including when a trait
+#'   value is missing.
 #' @export
 model_spec <- function(
   formula,
@@ -78,7 +80,8 @@ hs_new_model_spec <- function(spec, payload) {
       family = spec$family,
       response = spec$response$name,
       dimensions = list(
-        observations = length(payload$y),
+        # X has one row per record for both vector y and multivariate Y.
+        observations = nrow(payload$X),
         fixed_columns = ncol(payload$X),
         animal_ids = length(payload$ids),
         random_design_nonzeros = length(payload$Z@x),
