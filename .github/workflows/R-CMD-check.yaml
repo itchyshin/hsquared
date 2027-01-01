@@ -1,20 +1,16 @@
+
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
   pull_request:
     branches: [main, master]
-    # 1 Jan 2027: ready_for_review starts the check when a draft is marked ready.
     types: [opened, synchronize, reopened, ready_for_review]
-    # Docs-only / markdown / changelog changes skip this workflow. Safe here:
-    # main is not branch-protected, so no required check can be left pending.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'NEWS'
-      - 'NEWS.md'
-      - 'CHANGELOG.md'
-      - '.github/ISSUE_TEMPLATE/**'
-  workflow_dispatch:
+    paths-ignore: ["**.md", "man/**/*.Rd"]
+  workflow_dispatch: null
+  schedule:
+    - cron: 30 4 * * 0
+
 
 name: R-CMD-check
 
@@ -29,36 +25,104 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
 jobs:
+
   R-CMD-check:
-    # 1 Jan 2027 (Shinichi: Actions only as the final check): draft PRs skip.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    # Coverage collection lives in test-coverage.yaml (ubuntu-only, one
-    # Codecov upload). Do not add covr to this OS matrix: both shards run
-    # the same Julia-absent tests and a second upload would double-count.
+    if: ${{ (github.event_name != 'pull_request') && (!(github.event_name == 'pull_request' && github.event.pull_request.draft)) }}
     strategy:
       fail-fast: false
-      matrix:
-        # 1 Jan 2027: pull requests check Ubuntu only; Windows still runs on
-        # push to main and on manual dispatch (the final check).
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
+      matrix: ${{ fromJSON((github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && '{"include":[{"config":{"os":"ubuntu-latest","r":"release"},"shard":0}]}' || '{"include":[{"config":{"os":"ubuntu-latest","r":"release"},"shard":0},{"config":{"os":"macos-latest","r":"release"},"shard":0},{"config":{"os":"windows-latest","r":"release"},"shard":0},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":0}]}') }}
+    runs-on: ${{ matrix.config.os }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-
     steps:
       - uses: actions/checkout@v6
-
       - uses: r-lib/actions/setup-pandoc@v2
-
       - uses: r-lib/actions/setup-r@v2
         with:
+          r-version: ${{ matrix.config.r }}
           use-public-rspm: true
-
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck
           needs: check
-
       - uses: r-lib/actions/check-r-package@v2
         with:
           upload-snapshots: true
+          args: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) && 'c("--no-manual", "--as-cran")' || 'c("--no-manual")' }}
+    name: ${{ format('{0} ({1})', matrix.config.os, matrix.config.r) }}
+
+  pr-tests:
+    name: tests-pass
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: "true"
+      R_KEEP_PKG_SOURCE: "yes"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: changed-files
+        id: changed-files
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA" || true
+          python3 .github/ci/select_tests.py R hsquared
+      - name: Documentation-only change
+        if: steps.changed-files.outputs.mode == 'skip'
+        shell: bash
+        run: |
+          echo "Documentation-only change; tests skipped."
+      - uses: r-lib/actions/setup-pandoc@v2
+        if: steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != ''
+      - uses: r-lib/actions/setup-r@v2
+        if: steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != ''
+        with:
+          r-version: release
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        if: steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != ''
+        with:
+          extra-packages: any::pkgload, any::testthat
+          needs: check
+      - name: Run tests related to changed files
+        if: steps.changed-files.outputs.mode == 'selected'
+        shell: bash
+        timeout-minutes: 30
+        env:
+          CI_TEST_MODE: ${{ steps.changed-files.outputs.mode }}
+          CI_TEST_FILTER: ${{ steps.changed-files.outputs.test_filter }}
+        run: |
+          Rscript .github/ci/run-pr-tests.R hsquared
+      - name: Run full suite (fallback)
+        if: steps.changed-files.outputs.mode == 'full'
+        shell: bash
+        env:
+          CI_TEST_MODE: ${{ steps.changed-files.outputs.mode }}
+          CI_TEST_FILTER: ${{ steps.changed-files.outputs.test_filter }}
+        run: |
+          Rscript .github/ci/run-pr-tests.R hsquared
+
+  tests-pass:
+    name: ${{ github.event_name == 'pull_request' && 'tests-pass (non-PR)' || 'tests-pass' }}
+    needs: [R-CMD-check]
+    if: ${{ (always() && github.event_name != 'pull_request') && (!(github.event_name == 'pull_request' && github.event.pull_request.draft)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every test job to succeed
+        shell: bash
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = json.loads(os.environ["RESULTS"])
+          for name, value in results.items():
+              print(name, value["result"])
+          sys.exit(0 if results and all(v["result"] == "success" for v in results.values()) else 1)
+          PY
