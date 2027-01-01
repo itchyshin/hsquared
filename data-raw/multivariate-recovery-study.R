@@ -18,8 +18,8 @@
 #   Pedigree: a clean sexed generational pedigree (founders unrelated; each
 #   generation split into sires/dams; no selfing, no cycles). A = numerator
 #   relationship matrix (nadiv::makeA); U = chol(A) so A = U'U.
-#   Breeding values B (n x 2): B = U' Zg L_G', Zg ~ N(0, 1) n x 2, L_G = chol(G0)
-#   => Cov(vec B) = G0 (x) A. Residuals E = Ze L_R', Ze ~ N(0,1), L_R = chol(R0)
+#   Breeding values B (n x 2): B = U' Zg L_G', Zg ~ N(0, 1) n x 2, L_G = chol(G0)'
+#   => Cov(vec B) = G0 (x) A. Residuals E = Ze L_R', Ze ~ N(0,1), L_R = chol(R0)'
 #   => Cov(vec E) = R0 (x) I. Phenotypes Y = mu + B + E (one record per animal).
 #   Truth: G0 = [[1.0, 0.3], [0.3, 0.8]], R0 = [[1.0, -0.1], [-0.1, 1.2]]
 #   => h2 = c(1/2, 0.8/2) = c(0.5, 0.4); genetic correlation rg = 0.3/sqrt(0.8).
@@ -32,7 +32,8 @@
 #   hsquared(cbind(y1, y2) ~ 1 + animal(1 | id, pedigree = ped),
 #            control = hs_control(engine = "julia",
 #              engine_control = list(target = "multivariate",
-#                                    initial = list(G0 = diag(2), R0 = diag(2))))).
+#                                    initial = list(G0 = diag(2), R0 = diag(2)),
+#                                    max_dense_cells = 1411200))).
 #   The initial G0/R0 = diag(2) is a COLD start (identity, not truth), matching
 #   the twin's cold-start replication (HSquared.jl#79). Recovery only -- no
 #   external comparator here (that is data-raw/multivariate-comparator-study.R).
@@ -65,13 +66,13 @@
 #   non-significant positive bias consistent with sampling, not a detected bias.
 #   100 reps give tighter MCSE than the twin's 12-seed bias/MCSE study (#78);
 #   both agree: no detectable bias in the dense unstructured t=2 REML estimator.
-#   This is RECOVERY (statistical-correctness) evidence; V4-MV-REML stays
-#   `partial` -- promotion is twin-gated and also needs the external-comparator
-#   leg (data-raw/multivariate-comparator-study.R: sommer agrees to <= 8e-5).
+#   This historical run measured recovery. For current validation status
+#   and separate comparator results, see docs/design/capability-status.md.
 
 suppressWarnings(suppressMessages({
   library(hsquared)
 }))
+source("inst/tools/multivariate_recovery.R", local = TRUE)
 
 make_pedigree <- function(
   n_founder = 60L,
@@ -109,6 +110,7 @@ simulate_multitrait <- function(ped, A, G0, R0, mu = c(5, 3), seed = 1L) {
   Zg <- matrix(stats::rnorm(n * 2L), n, 2L)
   Ze <- matrix(stats::rnorm(n * 2L), n, 2L)
   B <- crossprod(U, Zg) %*% t(LG) # Cov(vec B) = G0 (x) A
+  dimnames(B) <- list(ped$id, c("y1", "y2"))
   E <- Ze %*% t(LR) # Cov(vec E) = R0 (x) I
   Y <- sweep(B + E, 2L, mu, "+")
   # Return the phenotypes AND the true breeding values B (rows aligned to
@@ -132,20 +134,16 @@ rg_true <- G0_true[1L, 2L] / sqrt(G0_true[1L, 1L] * G0_true[2L, 2L])
 n_rep <- 100L
 master_seed <- 20240613L
 
-.hs_mv_first_error <- new.env(parent = emptyenv())
-.hs_mv_first_error$msg <- NULL
-
 run_study <- function(n_rep = 100L) {
   if (!requireNamespace("nadiv", quietly = TRUE)) {
     stop("nadiv is required to build A for the recovery study.")
   }
-  .hs_mv_first_error$msg <- NULL
+  failures <- character()
   ped <- make_pedigree()
   A <- as.matrix(nadiv::makeA(ped))
   A <- A[ped$id, ped$id]
   set.seed(master_seed)
   seeds <- sample.int(.Machine$integer.max, n_rep)
-  traits <- c("y1", "y2")
   hats <- vector("list", n_rep)
   for (r in seq_len(n_rep)) {
     sim <- simulate_multitrait(ped, A, G0_true, R0_true, seed = seeds[r])
@@ -154,60 +152,34 @@ run_study <- function(n_rep = 100L) {
       hsquared(
         cbind(y1, y2) ~ 1 + animal(1 | id, pedigree = ped),
         data = dat,
-        control = hs_control(
-          engine = "julia",
-          engine_control = list(
-            target = "multivariate",
-            initial = list(G0 = diag(2), R0 = diag(2))
-          )
-        )
+        control = mv_recovery_control()
       ),
+      error = identity
+    )
+    if (inherits(fit, "error")) {
+      failures <- c(failures, sprintf(
+        "Replicate %d (seed %d): %s", r, seeds[r], conditionMessage(fit)
+      ))
+      next
+    }
+    # Keep explicit non-convergence in the denominator. Malformed results
+    # invalidate the study rather than silently changing the animals scored.
+    estimate <- tryCatch(
+      mv_recovery_score(fit, sim$bv),
       error = function(e) {
-        # Surface the first failure rather than silently dropping every fit
-        # (a systematic bug would otherwise masquerade as "0 converged").
-        if (is.null(.hs_mv_first_error$msg)) {
-          .hs_mv_first_error$msg <- conditionMessage(e)
-        }
-        NULL
+        stop("Replicate ", r, " (seed ", seeds[r], "): ", conditionMessage(e),
+             call. = FALSE)
       }
     )
-    if (is.null(fit)) {
-      next
-    }
-    # Treat a non-converged engine result as a non-convergence, not a recovery.
-    if (identical(fit$result$converged, FALSE)) {
-      next
-    }
-    # EBV accuracy: pivot the long (id, trait, value) EBVs to wide, align to
-    # ped$id, and correlate each trait with the true breeding value.
-    ebv <- breeding_values(fit)
-    ebv_mat <- vapply(
-      traits,
-      function(tn) {
-        s <- ebv[ebv$trait == tn, , drop = FALSE]
-        s$value[match(ped$id, s$id)]
-      },
-      numeric(nrow(ped))
-    )
-    acc <- vapply(
-      seq_along(traits),
-      function(k) {
-        stats::cor(ebv_mat[, k], sim$bv[, k], use = "complete.obs")
-      },
-      numeric(1)
-    )
-    hats[[r]] <- list(
-      G0 = genetic_covariance(fit),
-      R0 = residual_covariance(fit),
-      rg = genetic_correlation(fit)[1L, 2L],
-      h2 = heritability(fit)$estimate,
-      ebv_accuracy = stats::setNames(acc, traits)
-    )
+    if (!is.null(estimate)) hats[[r]] <- estimate
   }
   hats <- Filter(Negate(is.null), hats)
-  message(sprintf("converged %d / %d", length(hats), n_rep))
-  if (length(hats) == 0L && !is.null(.hs_mv_first_error$msg)) {
-    message("first fit error: ", .hs_mv_first_error$msg)
+  message(sprintf(
+    "converged %d / %d, non-converged %d, fit errors %d",
+    length(hats), n_rep, n_rep - length(hats) - length(failures), length(failures)
+  ))
+  if (length(failures)) {
+    message("first fit error: ", failures[1L])
   }
   hats
 }
