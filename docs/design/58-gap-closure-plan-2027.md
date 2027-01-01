@@ -282,10 +282,11 @@ V7, V11, V12.
 3. GWAS calibration for related animals and repeated records. The permutation
    option refuses them today. Options: a relatedness-aware permutation or a
    parametric bootstrap under the fitted model.
-4. Two open owner decisions from `after-task/2026-12-23-gwas-refuse-related.md`:
-   whether `genome_wide = TRUE` accepts an `unidentified_ridge` fit, and which
-   residual variance the nominal columns use. The second is a measured defect
-   (0.480 of null datasets with Bonferroni p <= 0.05) and should not wait.
+4. One open owner decision from `after-task/2026-12-23-gwas-nominal-columns.md`:
+   whether `genome_wide = TRUE` accepts a fit that stopped as
+   `unidentified_ridge`. No reported number depends on the variance split any
+   more, so the case for accepting it is stronger. (The nominal-columns defect
+   listed beside it in the first December report was fixed the same day.)
 5. Marker map on the `gwas()` result (chromosome, position), for V8 and V11.
 6. LOCO: estimate variance components on the genomic scale it uses.
 7. QTL and eQTL scans stay planned.
@@ -338,7 +339,8 @@ the Definition of Done in `AGENTS.md`.
    review (section 3.1)?
 3. May the analytic profile derivative replace the finite-difference check in the
    frozen doc-46 boundary contract?
-4. The two `gwas(genome_wide = TRUE)` decisions (section 4.7 item 4).
+4. The `gwas(genome_wide = TRUE)` decision on `unidentified_ridge` fits (section 4.7
+   item 4).
 5. Which comparator stands in for ASReml on factor-analytic and residual-structure
    models, given ASReml is unavailable and forbidden as a covered leg.
 6. Whether G biplots are allowed (plotting-standard section 2).
