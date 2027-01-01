@@ -3,6 +3,17 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    # 1 Jan 2027: ready_for_review starts the check when a draft is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Docs-only / markdown / changelog changes skip this workflow. Safe here:
+    # main is not branch-protected, so no required check can be left pending.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'NEWS'
+      - 'NEWS.md'
+      - 'CHANGELOG.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 
 name: R-CMD-check
@@ -11,20 +22,25 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # 1 Jan 2027: group by PR number so a newer push to the same PR cancels the older run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # Never cancel main integration runs — pkgdown deploys on their success.
   # Only supersede in-progress runs on PR / feature branches.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
 jobs:
   R-CMD-check:
+    # 1 Jan 2027 (Shinichi: Actions only as the final check): draft PRs skip.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     # Coverage collection lives in test-coverage.yaml (ubuntu-only, one
     # Codecov upload). Do not add covr to this OS matrix: both shards run
     # the same Julia-absent tests and a second upload would double-count.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # 1 Jan 2027: pull requests check Ubuntu only; Windows still runs on
+        # push to main and on manual dispatch (the final check).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
