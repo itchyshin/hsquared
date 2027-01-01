@@ -15,6 +15,17 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    # 1 Jan 2027: ready_for_review starts the check when a draft is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Docs-only / markdown / changelog changes skip this workflow. Safe here:
+    # main is not branch-protected, so no required check can be left pending.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'NEWS'
+      - 'NEWS.md'
+      - 'CHANGELOG.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 
 name: test-coverage
@@ -23,13 +34,16 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # 1 Jan 2027: group by PR number so a newer push to the same PR cancels the older run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
 permissions: {}
 
 jobs:
   test-coverage:
+    # 1 Jan 2027: draft PRs skip coverage.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -105,6 +119,8 @@ jobs:
           path: ${{ runner.temp }}/package
 
   test-coverage-julia:
+    # 1 Jan 2027: draft PRs skip coverage.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
