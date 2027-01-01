@@ -4891,6 +4891,20 @@ hs_fit_julia_genomic_payload <- function(
 
   initial <- hs_validate_initial_variances(initial)
   iterations <- hs_validate_iterations(iterations)
+  # Prototype switch for hsquared#399, not a public control: "spectral" asks the
+  # boundary wrapper to accept its profile optimum without the dense AI-REML
+  # fit. The default and every boundary decision are unchanged.
+  genomic_solver <- getOption("hsquared.genomic_solver", "ai_reml")
+  if (
+    !is.character(genomic_solver) ||
+      length(genomic_solver) != 1L ||
+      !genomic_solver %in% c("ai_reml", "spectral")
+  ) {
+    stop(
+      "Option `hsquared.genomic_solver` must be \"ai_reml\" or \"spectral\".",
+      call. = FALSE
+    )
+  }
   hs_julia_setup(project)
   JuliaCall::julia_assign("hsq_y", payload$y)
   JuliaCall::julia_assign("hsq_X", payload$X)
@@ -4962,7 +4976,9 @@ hs_fit_julia_genomic_payload <- function(
       "kernel = hsq_genomic_kernel,",
       "initial = (sigma_a2 = hsq_initial_sigma_a2,",
       "sigma_e2 = hsq_initial_sigma_e2),",
-      "iterations = hsq_iterations);",
+      "iterations = hsq_iterations",
+      if (identical(genomic_solver, "spectral")) ", solver = :spectral" else "",
+      ");",
       "hsq_fit = hsq_boundary_result.fit;"
     )
   } else {
@@ -5046,6 +5062,10 @@ hs_fit_julia_genomic_payload <- function(
     if (!is.null(raw_boundary)) {
       boundary <- hs_normalize_genomic_boundary(raw_boundary)
       result$genomic_boundary <- boundary
+      if (identical(boundary$reason, "spectral_profile_interior")) {
+        result$diagnostics$variance_components <- "estimated_genomic_spectral_reml"
+        result$diagnostics$genomic_solver <- "spectral"
+      }
       result$heritability$numerical_estimate <- boundary$numerical_ratio
       if (!is.na(boundary$profile_ratio)) {
         result$heritability$estimate <- boundary$profile_ratio
