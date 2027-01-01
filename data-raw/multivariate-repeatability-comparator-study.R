@@ -1,80 +1,54 @@
-# External-comparator confrontation for cbind() + permanent() (hsquared #237)
-# against sommer::mmer animal + identity PE + unstructured residual.
+# Rscript data-raw/multivariate-repeatability-comparator-study.R [--reference-only]
+# Set HSQUARED_JULIA_PROJECT to the HSquared.jl environment. Seed 20260926
+# has a near-rank-one permanent covariance. A converged unconstrained
+# estimate with a negative eigenvalue cannot validate this model.
 #
-# Companion to data-raw/multivariate-repeatability-recovery-study.R and to
-# data-raw/multivariate-comparator-study.R (animal-only, no PE).
-# Experimental 0.9.0; public_covered_count stays 7; not a covered flip.
-#
-# MODEL. trait_k ~ 1 + animal_k + pe_k + residual_k, k = 1,2
-#   vec(animal) ~ N(0, A (x) G0), vec(PE) ~ N(0, I (x) P0),
-#   vec(residual) ~ N(0, I_record (x) R0).
-#
-# COMPARATOR. sommer::mmer AI-REML (sommer 4.4.5 has no exported ide()):
-#   vsr(animal, Gu = A, Gtc = unsm(2)) +
-#   vsr(pe, Gtc = unsm(2)) where pe copies id +
-#   rcov vsr(units, Gtc = unsm(2)).
-#
-# CLAIM BOUNDARY. Agreement is external-comparator evidence only. The engine
-# must stay on multivariate_repeatability; never fit_multivariate_reml.
-#
-# To run:  Rscript data-raw/multivariate-repeatability-comparator-study.R
-
-suppressWarnings(suppressMessages({
-  library(hsquared)
-  library(sommer)
-  library(nadiv)
-}))
-
-jl_wt <- Sys.getenv(
-  "HSQUARED_JULIA_PROJECT",
-  unset = path.expand("~/local-scratch/lanes/HSquared.jl-237-recovery")
-)
-if (dir.exists(jl_wt)) {
-  Sys.setenv(HSQUARED_JULIA_PROJECT = jl_wt)
+# The default requires both comparisons. --reference-only checks Julia
+# against constrained R REML and supplies no external comparator evidence.
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) && !identical(args, "--reference-only")) {
+  stop("The only optional argument is --reference-only.", call. = FALSE)
 }
-
+suppressPackageStartupMessages({
+  library(hsquared)
+  library(nadiv)
+})
 source("tests/testthat/helper-simulation.R")
 source("tests/testthat/helper-237-mvpe.R")
-
-if (!isTRUE(hsquared:::hs_julia_bridge_available())) {
-  stop("Need JuliaCall + julia + HSquared.jl.", call. = FALSE)
-}
-hsquared:::hs_julia_setup(hsquared:::hs_default_julia_project())
-if (!isTRUE(JuliaCall::julia_eval(
-  "isdefined(HSquared, :fit_multivariate_repeatability_reml)"
-))) {
-  stop("Need fit_multivariate_repeatability_reml (HSquared.jl#398).", call. = FALSE)
-}
+source("inst/tools/multivariate_sommer.R")
+source("inst/tools/multivariate_reml_reference.R")
 
 fx <- hs_237_simulate_mvpe(seed = 20260926L)
-engine <- suppressWarnings(hs_237_fit_mvpe(fx))
+engine <- hs_237_fit_mvpe(fx)
 stopifnot(identical(engine$spec$target, "multivariate_repeatability"))
-stopifnot(!identical(engine$result$diagnostics$target, "multivariate_reml"))
+target <- mv_pe_target(engine$result, fx$ped$id)
+A <- as.matrix(nadiv::makeA(fx$ped))
+A <- A[fx$ped$id, fx$ped$id]
+reference <- mv_reml_reference(
+  as.matrix(fx$dat[c("y1", "y2")]),
+  matrix(1, nrow(fx$dat), 1L, dimnames = list(NULL, "(Intercept)")),
+  fx$dat$id, A, permanent = TRUE
+)
+cat("Julia", engine$result$diagnostics$target, "vs constrained R REML\n")
+cat("Maximum absolute differences for seed 20260926, complete records\n")
+reference_delta <- mv_compare(target, reference)
+print(reference_delta)
 
-sm <- hs_237_sommer_mvpe(fx)
-G_s <- sm$G0
-P_s <- sm$P0
-R_s <- sm$R0
-stopifnot(!is.null(G_s), !is.null(P_s), !is.null(R_s))
-G_e <- engine$result$genetic_covariance
-P_e <- engine$result$permanent_covariance
-R_e <- engine$result$residual_covariance
-
-dG <- max(abs(G_s - G_e))
-dP <- max(abs(P_s - P_e))
-dR <- max(abs(R_s - R_e))
-cat("R_LIVE_MVPE_COMPARATOR\n")
-cat(sprintf("engine_target=%s\n", engine$result$diagnostics$target))
-cat(sprintf("max_|dG0|=%.4f\n", dG))
-cat(sprintf("max_|dP0|=%.4f\n", dP))
-cat(sprintf("max_|dR0|=%.4f\n", dR))
-cat(sprintf(
-  "G11 engine=%.4f sommer=%.4f\n",
-  G_e[1, 1],
-  G_s[1, 1]
-))
-cat(sprintf(
-  "P11 engine=%.4f sommer=%.4f\n",
-  P_e[1, 1],
-  P_s[1, 1]
-))
+if (identical(args, "--reference-only")) {
+  cat("Reference only. No sommer comparison requested.\n")
+} else {
+  suppressPackageStartupMessages(library(sommer))
+  fit <- hs_237_sommer_mvpe(fx)$fit
+  cat("sommer", as.character(packageVersion("sommer")),
+    "method", fit$method, "converged", fit$convergence,
+    "iterations", ncol(fit$monitor), "\n")
+  print(fit$sigma)
+  observed <- tryCatch(
+    mv_sommer_estimates(fit, target),
+    error = function(e) stop("Cannot use the sommer fit. ", conditionMessage(e),
+      " The constrained R comparison is separate.", call. = FALSE)
+  )
+  cat("sommer vs Julia, maximum absolute differences, raw log likelihoods excluded\n")
+  sommer_delta <- mv_compare(target, observed)
+  print(sommer_delta)
+}
