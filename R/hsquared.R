@@ -890,6 +890,7 @@ hsquared <- function(
       return(hs_fit_julia_genomic_payload(
         payload,
         se_method = control$se_method %||% "ai",
+        genomic_solver = hs_genomic_solver_choice(control),
         project = hs_engine_control_value(
           control,
           "julia_project",
@@ -927,6 +928,7 @@ hsquared <- function(
       return(hs_fit_julia_genomic_payload(
         payload,
         se_method = control$se_method %||% "ai",
+        genomic_solver = hs_genomic_solver_choice(control),
         project = hs_engine_control_value(
           control,
           "julia_project",
