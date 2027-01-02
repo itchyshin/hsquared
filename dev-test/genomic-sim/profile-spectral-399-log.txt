@@ -1,0 +1,31 @@
+hsquared() cold call (Julia start + JIT): 26.52 s
+Threads: 1  BLAS: 8  n = 2000  markers = 10000 
+R: hsquared() whole call, warm, se_method = ai             median   13.24 s  (13.10, 13.31, 13.24)
+  component  estimate
+1   genomic 0.3526906
+2  residual 0.6111274
+     term  estimate              component relationship_scale
+1 genomic 0.3659307 genomic_variance_ratio           K_lambda
+  relationship_source relationship_method allele_frequency_source ridge
+1             markers           vanraden1                  sample  0.01
+  numerical_estimate
+1          0.3659307
+     term         se              component relationship_scale
+1 genomic 0.03452651 genomic_variance_ratio           K_lambda
+status: interior  loglik: -2710.72187325523 
+R: model_spec/validation only (engine = validate)          median    0.33 s  (0.35, 0.32, 0.33)
+bridge: julia_assign markers (2000 x 10000)                median    0.54 s  (0.54, 0.55, 0.53)
+Julia: G/K/Q construction                                  median    1.25 s  (1.35, 1.25, 1.23)
+Julia: boundary-certified fit (current R route)            median    7.81 s  (7.81, 7.75, 8.01)
+Julia: plain fit_ai_reml (dense)                           median    5.32 s  (5.26, 5.32, 5.54)
+Julia: spectral fit (_fit_genomic_spectral_reml)           median    0.71 s  (1.06, 0.68, 0.71)
+spectral returned a fit: TRUE 
+boundary status: interior 
+Va  boundary 0.3526905749  spectral 0.3526906117
+Ve  boundary 0.6111273894  spectral 0.6111273670
+loglik diff (boundary - spectral): -8.6402e-12 
+Julia: result_payload on boundary fit                      median    1.20 s  (1.25, 1.20, 1.18)
+Julia: result_payload on spectral fit                      median    1.14 s  (1.11, 1.14, 1.16)
+Julia: variance_component_standard_errors (boundary fit)   median    0.14 s  (0.15, 0.10, 0.14)
+Julia: variance_component_standard_errors (spectral fit)   median    0.14 s  (0.15, 0.10, 0.14)
+

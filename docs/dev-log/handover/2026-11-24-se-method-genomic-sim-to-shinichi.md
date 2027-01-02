@@ -118,3 +118,4 @@ first point below.
 - The two open items are now tracked: the spectral route for `target = "genomic"`
   is hsquared#399, and the timing test is HSquared.jl#510.
 - Not re-checked: the runner timings and the `devtools::check()` result.
+

@@ -1,9 +1,15 @@
+
 on:
   workflow_run:
-    workflows: ["R-CMD-check"]
+    workflows: [R-CMD-check]
     types: [completed]
     branches: [main, master]
-  workflow_dispatch:
+  workflow_dispatch: null
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: 30 5 * * 0
+
 
 name: pkgdown
 
@@ -32,7 +38,7 @@ jobs:
   # the build runs on any branch (no environment) while only deploy touches the
   # environment, and only from main. The artifact is the interface between them.
   build:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
