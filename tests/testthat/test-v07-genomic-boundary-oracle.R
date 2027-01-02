@@ -9,7 +9,23 @@ testthat::skip_if_not(
   "repository-only v0.7 boundary oracle is unavailable in the built package"
 )
 oracle_tool <- normalizePath(oracle_tool, mustWork = TRUE)
-source(oracle_tool, local = TRUE)
+# The pinned oracle takes --file= before the source frame. Supply its own
+# path here so Rscript-based test runners cannot substitute their path.
+v07_test_source_oracle <- function(path, test_env = parent.frame()) {
+  test_env$commandArgs <- function(trailingOnly = FALSE) {
+    if (trailingOnly) {
+      return(base::commandArgs(trailingOnly = TRUE))
+    }
+    paste0("--file=", path)
+  }
+  on.exit(rm("commandArgs", envir = test_env))
+  source(path, local = test_env)
+}
+v07_test_source_oracle(oracle_tool)
+
+test_that("the frozen oracle resolves its own source file", {
+  expect_identical(v07_oracle_source_path, oracle_tool)
+})
 
 v07_test_hash <- function(letter, n = 64L) paste(rep(letter, n), collapse = "")
 

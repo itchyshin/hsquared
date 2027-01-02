@@ -38,7 +38,7 @@ the advanced opt-in bridge with explicit \code{target} control.}
 experimental Julia bridge recognizes \code{julia_project}, \code{initial},
 \code{iterations}, \code{em_warmup}, \code{target}, \code{variance_components}, \code{marginal},
 \code{max_dense_cells}, \code{scale_method}, \code{genetic_structure}, \code{rank},
-\code{experimental_gllvm}, and \code{skip_pev_reliability}.
+\code{experimental_gllvm}, \code{skip_pev_reliability}, and \code{genomic_solver}.
 \code{julia_project} is honoured by every \code{target}; supplying a key a given
 \code{target} does not honour errors (hsquared#212) rather than being
 silently ignored. Per-target honoured keys (besides \code{julia_project}):
@@ -51,7 +51,22 @@ silently ignored. Per-target honoured keys (besides \code{julia_project}):
 \item \code{sparse_reml}, \code{two_effect}, \code{direct_maternal},
 \code{genomic}, \code{single_step}, \code{single_step_construct},
 \code{metafounder_single_step}, \code{relmat}, \code{precision}: \code{initial},
-\code{iterations} (\code{sparse_reml} also \code{skip_pev_reliability}).
+\code{iterations} (\code{sparse_reml} also \code{skip_pev_reliability}; \code{genomic} also
+\code{genomic_solver}).
+}
+
+\code{genomic_solver} (\code{target = "genomic"} only) is \code{"spectral"} or
+\code{"ai_reml"}. It applies to fits with one record per animal and at most
+2,000 animals. \code{"spectral"}, the default, finds the REML optimum from one
+eigen-decomposition of the relationship matrix and accepts it only if it
+passes the engine's gradient and likelihood checks; otherwise, and for
+every fit at a variance boundary, the fit comes from AI-REML as before.
+\code{"ai_reml"} always uses AI-REML. Supplying \code{initial} or \code{iterations}
+without \code{genomic_solver} selects \code{"ai_reml"}, because only AI-REML uses
+them. The two solvers agree to about 1e-7 on the variance components;
+the \code{genomic_solver} row of \code{fit_diagnostics(fit)} records which one produced
+the fit.
+\itemize{
 \item \code{repeatability}: \code{initial}, \code{iterations}, \code{max_dense_cells},
 \code{scale_method}.
 \item \code{multi_effect}: \code{initial}, \code{iterations}, \code{scale_method}. Both the

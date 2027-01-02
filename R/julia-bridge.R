@@ -4853,6 +4853,41 @@ hs_validate_two_effect_initial <- function(initial) {
   initial[c("sigma_a2", "sigma_c2", "sigma_e2")]
 }
 
+# Solver for the eligible genomic route (identity incidence, at most 2,000
+# animals; hsquared#399). "spectral" lets the engine's boundary wrapper accept
+# its own eigen-decomposition profile optimum without a dense AI-REML fit; every
+# boundary, unresolved or failed-check case still goes through AI-REML.
+# `initial` and `iterations` only steer AI-REML, so setting either without
+# naming a solver selects AI-REML, as before. Mirror: HSquared.jl
+# `_genomic_solver_choice`.
+hs_genomic_solver_choice <- function(control) {
+  ec <- control$engine_control
+  if (is.null(ec$genomic_solver)) {
+    tuned <- !is.null(ec$initial) || !is.null(ec$iterations)
+    return(list(solver = if (tuned) "ai_reml" else "spectral", explicit = FALSE))
+  }
+  solver <- ec$genomic_solver
+  if (
+    !is.character(solver) ||
+      length(solver) != 1L ||
+      !solver %in% c("spectral", "ai_reml")
+  ) {
+    stop(
+      "`engine_control$genomic_solver` must be \"spectral\" or \"ai_reml\".",
+      call. = FALSE
+    )
+  }
+  list(solver = solver, explicit = TRUE)
+}
+
+hs_julia_genomic_spectral_available <- function() {
+  isTRUE(JuliaCall::julia_eval(paste(
+    "isdefined(HSquared, :_fit_ai_reml_genomic_boundary) &&",
+    ":solver in Base.kwarg_decl(first(methods(",
+    "HSquared._fit_ai_reml_genomic_boundary)))"
+  )))
+}
+
 # Opt-in, experimental genomic GREML estimator. Surfaces the Julia-owned
 # `HSquared.fit_ai_reml()` REML optimizer on an animal_model_spec built with the
 # user-supplied genomic relationship inverse `Ginv` (in place of a pedigree
@@ -4863,7 +4898,8 @@ hs_fit_julia_genomic_payload <- function(
   project = hs_default_julia_project(),
   initial = c(sigma_a2 = 1, sigma_e2 = 1),
   iterations = 100L,
-  se_method = "ai"
+  se_method = "ai",
+  genomic_solver = list(solver = "spectral", explicit = FALSE)
 ) {
   if (!inherits(payload, "hs_bridge_payload")) {
     stop("`payload` must be an internal `hs_bridge_payload`.", call. = FALSE)
@@ -4891,7 +4927,20 @@ hs_fit_julia_genomic_payload <- function(
 
   initial <- hs_validate_initial_variances(initial)
   iterations <- hs_validate_iterations(iterations)
+  solver <- genomic_solver$solver
   hs_julia_setup(project)
+  if (identical(solver, "spectral") && !hs_julia_genomic_spectral_available()) {
+    # An engine older than HSquared.jl#548 has no spectral path. Refuse only
+    # when the user asked for it by name; the default falls back quietly.
+    if (isTRUE(genomic_solver$explicit)) {
+      stop(
+        "`engine_control = list(genomic_solver = \"spectral\")` needs a newer ",
+        "`HSquared.jl`; this engine only has `genomic_solver = \"ai_reml\"`.",
+        call. = FALSE
+      )
+    }
+    solver <- "ai_reml"
+  }
   JuliaCall::julia_assign("hsq_y", payload$y)
   JuliaCall::julia_assign("hsq_X", payload$X)
   hs_julia_assign_sparse_csc("hsq_Z", payload$Z)
@@ -4962,7 +5011,9 @@ hs_fit_julia_genomic_payload <- function(
       "kernel = hsq_genomic_kernel,",
       "initial = (sigma_a2 = hsq_initial_sigma_a2,",
       "sigma_e2 = hsq_initial_sigma_e2),",
-      "iterations = hsq_iterations);",
+      "iterations = hsq_iterations",
+      if (identical(solver, "spectral")) ", solver = :spectral" else "",
+      ");",
       "hsq_fit = hsq_boundary_result.fit;"
     )
   } else {
@@ -5046,6 +5097,13 @@ hs_fit_julia_genomic_payload <- function(
     if (!is.null(raw_boundary)) {
       boundary <- hs_normalize_genomic_boundary(raw_boundary)
       result$genomic_boundary <- boundary
+      # Which solver produced the reported fit, not which one was asked for.
+      if (identical(boundary$reason, "spectral_profile_interior")) {
+        result$diagnostics$variance_components <- "estimated_genomic_spectral_reml"
+        result$diagnostics$genomic_solver <- "spectral"
+      } else {
+        result$diagnostics$genomic_solver <- "ai_reml"
+      }
       result$heritability$numerical_estimate <- boundary$numerical_ratio
       if (!is.na(boundary$profile_ratio)) {
         result$heritability$estimate <- boundary$profile_ratio
@@ -6101,7 +6159,7 @@ hs_engine_control_honoured_keys <- list(
   # multi_effect forwards initial/iterations on both dense and auto routes.
   multi_effect = c("initial", "iterations", "scale_method"),
   direct_maternal = c("initial", "iterations"),
-  genomic = c("initial", "iterations"),
+  genomic = c("initial", "iterations", "genomic_solver"),
   single_step = c("initial", "iterations"),
   single_step_construct = c("initial", "iterations"),
   metafounder_single_step = c("initial", "iterations"),
